@@ -262,10 +262,10 @@ struct AppIcon: View {
 struct DockView: View {
     var body: some View {
         HStack(spacing: 0) {
-            DockIcon("phone.fill", .green)
-            DockIcon("safari.fill", .blue)
-            DockIcon("message.fill", .green)
-            DockIcon("music.note", .pink)
+DockIcon(symbol: "phone.fill", color: .green)
+DockIcon(symbol: "safari.fill", color: .blue)
+DockIcon(symbol: "message.fill", color: .green)
+DockIcon(symbol: "music.note", color: .pink)
         }
         .padding(.vertical, 12)
         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 32))
