@@ -14258,8 +14258,8 @@ oyuPpilbQHG5gX7m6qjCSBewv1QBkEg3CbBgPi9hfqrgZWgAQBIQAKY7gWIvcW6p4iW4+kyjYgwL9zdV
     @State private var dropAnimationStartedAt: Date?
     @State private var isDropAnimation = false
 
-    private let growthSpeed: CGFloat = 92
-    private let maxInkRadius: CGFloat = 560
+    private let growthSpeed: CGFloat = 58
+    private let maxInkRadius: CGFloat = 430
 
     var body: some View {
         GeometryReader { geo in
@@ -14279,66 +14279,43 @@ oyuPpilbQHG5gX7m6qjCSBewv1QBkEg3CbBgPi9hfqrgZWgAQBIQAKY7gWIvcW6p4iW4+kyjYgwL9zdV
                             )))
                             let radius = isGrowing
                                 ? min(maxInkRadius, growthBaseRadius + elapsed * growthSpeed)
-                                : (isDropAnimation ? min(230, elapsed * 125) : inkRadius)
+                                : (isDropAnimation ? min(220, elapsed * 119) : inkRadius)
                             guard radius > 1 else { return }
 
-                            // Tâm vệt mực cố định tại góc dưới bên trái.
-                            let origin = CGPoint(x: 0, y: size.height)
+                            // Mảng mực đen đặc, gồm hai bầu loang lớn nối liền nhau,
+                            // bám sát góc dưới trái giống ảnh tham chiếu.
+                            let r = radius
+                            var ink = Path()
+                            ink.move(to: CGPoint(x: 0, y: size.height))
+                            ink.addCurve(
+                                to: CGPoint(x: r * 0.18, y: size.height - r * 1.18),
+                                control1: CGPoint(x: -r * 0.02, y: size.height - r * 0.42),
+                                control2: CGPoint(x: -r * 0.02, y: size.height - r * 0.96)
+                            )
+                            ink.addCurve(
+                                to: CGPoint(x: r * 0.82, y: size.height - r * 1.02),
+                                control1: CGPoint(x: r * 0.34, y: size.height - r * 1.48),
+                                control2: CGPoint(x: r * 0.70, y: size.height - r * 1.48)
+                            )
+                            ink.addCurve(
+                                to: CGPoint(x: r * 1.28, y: size.height - r * 0.72),
+                                control1: CGPoint(x: r * 1.04, y: size.height - r * 0.86),
+                                control2: CGPoint(x: r * 1.28, y: size.height - r * 0.94)
+                            )
+                            ink.addCurve(
+                                to: CGPoint(x: r * 1.02, y: size.height - r * 0.30),
+                                control1: CGPoint(x: r * 1.40, y: size.height - r * 0.48),
+                                control2: CGPoint(x: r * 1.26, y: size.height - r * 0.30)
+                            )
+                            ink.addCurve(
+                                to: CGPoint(x: r * 0.72, y: size.height),
+                                control1: CGPoint(x: r * 0.90, y: size.height - r * 0.12),
+                                control2: CGPoint(x: r * 0.82, y: size.height - r * 0.02)
+                            )
+                            ink.closeSubpath()
 
-                            // Viền loang bất quy tắc, tránh cảm giác một hình tròn/oval hoàn hảo.
-                            var edge = Path()
-                            let points: [(CGFloat, CGFloat)] = [
-                                (0.00, 0.00), (0.12, -0.30), (0.34, -0.52),
-                                (0.60, -0.64), (0.83, -0.82), (1.05, -0.98),
-                                (1.26, -1.20), (1.03, -1.42), (0.76, -1.34),
-                                (0.52, -1.18), (0.28, -1.06), (0.08, -0.82),
-                                (-0.10, -0.55), (-0.16, -0.28)
-                            ]
-                            edge.move(to: CGPoint(x: origin.x + radius * points[0].0,
-                                                  y: origin.y + radius * points[0].1))
-                            for i in 1..<points.count {
-                                let pt = CGPoint(x: origin.x + radius * points[i].0,
-                                                 y: origin.y + radius * points[i].1)
-                                let prev = CGPoint(x: origin.x + radius * points[i - 1].0,
-                                                   y: origin.y + radius * points[i - 1].1)
-                                let mid = CGPoint(x: (prev.x + pt.x) / 2,
-                                                  y: (prev.y + pt.y) / 2)
-                                edge.addQuadCurve(to: mid, control: prev)
-                            }
-                            edge.closeSubpath()
-
-                            // Lớp loang mềm sát mép để hoà vào hình nền.
-                            let feather = Path(ellipseIn: CGRect(
-                                x: -radius * 0.18,
-                                y: size.height - radius * 1.62,
-                                width: radius * 1.62,
-                                height: radius * 1.78
-                            ))
-                            context.fill(feather, with: .color(.black.opacity(0.20)))
-                            context.fill(edge, with: .color(.black.opacity(0.88)))
-
-                            // Những nhánh nhỏ lệch nhau tạo mép mực tự nhiên hơn.
-                            let tendrils: [(CGFloat, CGFloat, CGFloat, CGFloat)] = [
-                                (0.28, -0.82, 0.22, 0.34),
-                                (0.62, -1.08, 0.18, 0.30),
-                                (0.94, -1.26, 0.16, 0.24),
-                                (0.12, -1.18, 0.13, 0.23),
-                                (0.78, -0.58, 0.14, 0.22)
-                            ]
-                            for (x, y, w, h) in tendrils {
-                                let r = CGRect(x: x * radius, y: size.height + y * radius,
-                                               width: w * radius, height: h * radius)
-                                context.fill(Path(ellipseIn: r), with: .color(.black.opacity(0.82)))
-                            }
-
-                            // Viền loang mờ, không tạo quầng sáng đều như gradient hình tròn.
-                            let softEdge = Path(ellipseIn: CGRect(
-                                x: -radius * 0.12,
-                                y: size.height - radius * 1.48,
-                                width: radius * 1.48,
-                                height: radius * 1.60
-                            ))
-                            context.stroke(softEdge, with: .color(.black.opacity(0.10)), lineWidth: max(8, radius * 0.10))
+                            // Mực là một khối đen liền, viền hơi mềm nhưng không có quầng oval.
+                            context.fill(ink, with: .color(.black.opacity(0.98)))
                         }
                     }
                     .allowsHitTesting(false)
@@ -14352,7 +14329,7 @@ oyuPpilbQHG5gX7m6qjCSBewv1QBkEg3CbBgPi9hfqrgZWgAQBIQAKY7gWIvcW6p4iW4+kyjYgwL9zdV
                             .onChanged { _ in
                                 guard inkVisible, !isGrowing else { return }
                                 isDropAnimation = false
-                                inkRadius = max(inkRadius, 230)
+                                inkRadius = max(inkRadius, 220)
                                 growthBaseRadius = inkRadius
                                 growthStartedAt = Date()
                                 isGrowing = true
@@ -14373,7 +14350,7 @@ oyuPpilbQHG5gX7m6qjCSBewv1QBkEg3CbBgPi9hfqrgZWgAQBIQAKY7gWIvcW6p4iW4+kyjYgwL9zdV
                 isDropAnimation = true
                 dropAnimationStartedAt = Date()
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.85) {
-                    inkRadius = 230
+                    inkRadius = 220
                     isDropAnimation = false
                 }
             }
