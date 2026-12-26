@@ -5,6 +5,9 @@
     <key>CFBundleDisplayName</key>
     <string>Screen Crack Simulator</string>
 
+    <key>CFBundleName</key>
+    <string>Screen Crack Simulator</string>
+
     <key>NSMotionUsageDescription</key>
     <string>Do chuyển động để mô phỏng hiệu ứng màn hình sau cú rơi.</string>
 </dict>
