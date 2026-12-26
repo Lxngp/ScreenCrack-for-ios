@@ -1,12 +1,11 @@
 import SwiftUI
 import UIKit
+import CoreMotion
 
 @main
 struct DropScreenSimApp: App {
     var body: some Scene {
-        WindowGroup {
-            ContentView()
-        }
+        WindowGroup { ContentView() }
     }
 }
 
@@ -2531,104 +2530,133 @@ UdruyW13ZSUsjySWyndONl5qI13ZLa7spKWSslaylauyiauyc8TspAS2u7JbH2vso7XdkpruyfIgSPE7
         return UIImage(data: data)!
     }()
 
-    @State private var inkPoint: CGPoint = .zero
-    @State private var hasInk = false
-    @State private var isHolding = false
-    @State private var holdStartedAt: Date?
-    @State private var frozenRadius: CGFloat = 0
+    @StateObject private var detector = DropDetector()
+    @State private var inkVisible = false
+    @State private var inkRadius: CGFloat = 0
+    @State private var isGrowing = false
+    @State private var growthStartedAt: Date?
+    @State private var growthBaseRadius: CGFloat = 0
+    @State private var dropAnimationStartedAt: Date?
+    @State private var isDropAnimation = false
 
-    private let spreadSpeed: CGFloat = 58
+    private let growthSpeed: CGFloat = 115
+    private let maxInkRadius: CGFloat = 520
 
     var body: some View {
-        GeometryReader { geometry in
-            ZStack(alignment: .topLeading) {
+        GeometryReader { geo in
+            ZStack(alignment: .bottomLeading) {
                 Image(uiImage: wallpaper)
                     .resizable()
                     .scaledToFill()
-                    .frame(width: geometry.size.width, height: geometry.size.height)
+                    .frame(width: geo.size.width, height: geo.size.height)
                     .clipped()
 
-                TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !isHolding)) { timeline in
-                    Canvas { context, size in
-                        guard hasInk else { return }
+                if inkVisible {
+                    TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !isGrowing && !isDropAnimation)) { timeline in
+                        Canvas { context, size in
+                            let elapsed = max(0, CGFloat(timeline.date.timeIntervalSince(
+                                isGrowing ? (growthStartedAt ?? timeline.date) :
+                                (dropAnimationStartedAt ?? timeline.date)
+                            )))
+                            let radius = isGrowing
+                                ? min(maxInkRadius, growthBaseRadius + elapsed * growthSpeed)
+                                : (isDropAnimation ? min(210, elapsed * 115) : inkRadius)
 
-                        let elapsed: CGFloat
-                        if isHolding, let start = holdStartedAt {
-                            elapsed = max(0, CGFloat(timeline.date.timeIntervalSince(start)))
-                        } else {
-                            elapsed = 0
-                        }
-
-                        let radius = min(
-                            max(0, hypot(size.width, size.height) * 0.9),
-                            frozenRadius + elapsed * spreadSpeed
-                        )
-
-                        guard radius > 1 else { return }
-
-                        // Nhiều lớp loang mềm để tạo cảm giác mực đen thấm ra giấy.
-                        let blobs: [(CGFloat, CGFloat, CGFloat)] = [
-                            (0, 0, 1.00),
-                            (-0.20, 0.12, 0.68),
-                            (0.18, -0.16, 0.62),
-                            (0.12, 0.24, 0.54),
-                            (-0.16, -0.22, 0.48)
-                        ]
-
-                        for (dx, dy, scale) in blobs {
-                            let r = radius * scale
-                            let center = CGPoint(
-                                x: inkPoint.x + radius * dx * 0.22,
-                                y: inkPoint.y + radius * dy * 0.22
-                            )
-                            let rect = CGRect(
-                                x: center.x - r,
-                                y: center.y - r,
-                                width: r * 2,
-                                height: r * 2
-                            )
+                            guard radius > 1 else { return }
+                            let center = CGPoint(x: 0, y: size.height)
+                            let rect = CGRect(x: -radius * 0.12, y: size.height - radius * 1.05,
+                                              width: radius * 2.1, height: radius * 2.1)
                             let gradient = Gradient(stops: [
-                                .init(color: .black.opacity(0.96), location: 0.0),
-                                .init(color: .black.opacity(0.88), location: 0.58),
-                                .init(color: .black.opacity(0.52), location: 0.82),
-                                .init(color: .black.opacity(0.0), location: 1.0)
+                                .init(color: .black.opacity(0.98), location: 0),
+                                .init(color: .black.opacity(0.93), location: 0.48),
+                                .init(color: .black.opacity(0.72), location: 0.76),
+                                .init(color: .black.opacity(0), location: 1)
                             ])
-                            context.fill(
-                                Path(ellipseIn: rect),
-                                with: .radialGradient(
-                                    gradient,
-                                    center: center,
-                                    startRadius: 0,
-                                    endRadius: r
-                                )
-                            )
+                            context.fill(Path(ellipseIn: rect),
+                                with: .radialGradient(gradient, center: center,
+                                                      startRadius: 0, endRadius: max(radius, 1)))
                         }
                     }
                     .allowsHitTesting(false)
                 }
+
+                // Vùng chạm nằm cố định quanh vệt mực ở góc dưới bên trái.
+                Color.clear
+                    .frame(width: 260, height: 260)
+                    .contentShape(Rectangle())
+                    .gesture(
+                        DragGesture(minimumDistance: 0)
+                            .onChanged { _ in
+                                guard inkVisible, !isGrowing else { return }
+                                isDropAnimation = false
+                                inkRadius = max(inkRadius, 210)
+                                growthBaseRadius = inkRadius
+                                growthStartedAt = Date()
+                                isGrowing = true
+                            }
+                            .onEnded { _ in
+                                guard isGrowing else { return }
+                                let elapsed = CGFloat(Date().timeIntervalSince(growthStartedAt ?? Date()))
+                                inkRadius = min(maxInkRadius, growthBaseRadius + elapsed * growthSpeed)
+                                isGrowing = false
+                                growthStartedAt = nil
+                            }
+                    )
             }
-            .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 0)
-                    .onChanged { value in
-                        if !isHolding {
-                            inkPoint = value.location
-                            hasInk = true
-                            isHolding = true
-                            holdStartedAt = Date()
-                        }
-                    }
-                    .onEnded { _ in
-                        if let start = holdStartedAt {
-                            let elapsed = max(0, CGFloat(Date().timeIntervalSince(start)))
-                            frozenRadius += elapsed * spreadSpeed
-                        }
-                        isHolding = false
-                        holdStartedAt = nil
-                    }
-            )
+            .onChange(of: detector.dropID) { _ in
+                inkVisible = true
+                inkRadius = 0
+                isGrowing = false
+                isDropAnimation = true
+                dropAnimationStartedAt = Date()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.85) {
+                    inkRadius = 210
+                    isDropAnimation = false
+                }
+            }
         }
         .ignoresSafeArea()
         .statusBarHidden(true)
+        .onAppear { detector.start() }
+        .onDisappear { detector.stop() }
+    }
+}
+
+@MainActor
+final class DropDetector: ObservableObject {
+    @Published var dropID = 0
+    private let motion = CMMotionManager()
+    private var freeFallTime: Date?
+    private var hasTriggered = false
+
+    func start() {
+        guard motion.isAccelerometerAvailable, !motion.isAccelerometerActive else { return }
+        motion.accelerometerUpdateInterval = 0.02
+        motion.startAccelerometerUpdates(to: .main) { [weak self] data, error in
+            guard let self, let data, error == nil, !self.hasTriggered else { return }
+            let a = data.acceleration
+            let magnitude = sqrt(a.x * a.x + a.y * a.y + a.z * a.z)
+            let now = Date()
+
+            if magnitude < 0.65 {
+                self.freeFallTime = now
+            }
+
+            if let start = self.freeFallTime,
+               now.timeIntervalSince(start) < 2.0,
+               magnitude > 1.8 {
+                self.hasTriggered = true
+                self.freeFallTime = nil
+                self.dropID += 1
+            }
+
+            if let start = self.freeFallTime, now.timeIntervalSince(start) >= 2.0 {
+                self.freeFallTime = nil
+            }
+        }
+    }
+
+    func stop() {
+        motion.stopAccelerometerUpdates()
     }
 }
