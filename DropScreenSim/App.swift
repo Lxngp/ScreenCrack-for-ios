@@ -10109,12 +10109,20 @@ iqMIQhADCsEITKYAmEIRUAEIQlgCEIVqjsJnuMJhCFVIghCFYoeIAhCFYAEIQgAQhCABFyORIQhIrbow
                             12 + progress * min(geo.size.width, geo.size.height) * 0.72
                         Canvas { context, size in
                             for blob in completedInkBlots {
-                                context.fill(
-                                    Circle().path(in: CGRect(x: blob.origin.x - blob.radius,
-                                                             y: blob.origin.y - blob.radius,
-                                                             width: blob.radius * 2, height: blob.radius * 2)),
-                                    with: .color(.black.opacity(0.96))
-                                )
+                                var savedBlot = Path()
+                                let points = 64
+                                for index in 0...points {
+                                    let angle = Double(index) / Double(points) * .pi * 2
+                                    let wobble = 1.0 + 0.075 * sin(angle * 3.0 + 0.7)
+                                        + 0.045 * sin(angle * 5.0 - 1.2)
+                                        + 0.025 * sin(angle * 9.0 + 0.4)
+                                    let r = blob.radius * wobble
+                                    let point = CGPoint(x: blob.origin.x + CGFloat(cos(angle) * r),
+                                                        y: blob.origin.y + CGFloat(sin(angle) * r))
+                                    if index == 0 { savedBlot.move(to: point) } else { savedBlot.addLine(to: point) }
+                                }
+                                savedBlot.closeSubpath()
+                                context.fill(savedBlot, with: .color(.black.opacity(0.96)))
                             }
                             if inkPressStartedAt != nil && growingRadius > 0 {
                                 var blot = Path()
@@ -10157,33 +10165,34 @@ iqMIQhADCsEITKYAmEIRUAEIQlgCEIVqjsJnuMJhCFVIghCFYoeIAhCFYAEIQgAQhCABFyORIQhIrbow
                             .font(.title2.bold())
                             .foregroundColor(.white)
 
-                        HStack(spacing: 10) {
+                        Menu {
                             Button {
                                 isVietnamese = false
                             } label: {
-                                Text("English")
-                                    .font(.subheadline.weight(.semibold))
-                                    .foregroundColor(.white)
-                                    .frame(maxWidth: .infinity)
-                                    .padding(.vertical, 10)
-                                    .background(isVietnamese ? Color.white.opacity(0.08) : Color.white.opacity(0.22))
-                                    .screenCrackGlass(cornerRadius: 14, outlined: false)
+                                Label("English", systemImage: isVietnamese ? "circle" : "checkmark.circle.fill")
                             }
-                            .buttonStyle(.plain)
-
                             Button {
                                 isVietnamese = true
                             } label: {
-                                Text("Tiếng Việt")
-                                    .font(.subheadline.weight(.semibold))
-                                    .foregroundColor(.white)
-                                    .frame(maxWidth: .infinity)
-                                    .padding(.vertical, 10)
-                                    .background(isVietnamese ? Color.white.opacity(0.22) : Color.white.opacity(0.08))
-                                    .screenCrackGlass(cornerRadius: 14, outlined: false)
+                                Label("Tiếng Việt", systemImage: isVietnamese ? "checkmark.circle.fill" : "circle")
                             }
-                            .buttonStyle(.plain)
+                        } label: {
+                            HStack(spacing: 9) {
+                                Image(systemName: "globe")
+                                Text(isVietnamese ? "Ngôn ngữ: Tiếng Việt" : "Language: English")
+                                Spacer()
+                                Image(systemName: "chevron.down")
+                                    .font(.caption.weight(.semibold))
+                            }
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundColor(.white)
+                            .frame(maxWidth: .infinity)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 12)
+                            .background(Color.white.opacity(0.12))
+                            .screenCrackGlass(cornerRadius: 14, outlined: false)
                         }
+                        .buttonStyle(.plain)
 
                         PhotosPicker(selection: $selectedWallpaperItem, matching: .images, photoLibrary: .shared()) {
                             HStack(spacing: 8) {
