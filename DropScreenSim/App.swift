@@ -10062,47 +10062,48 @@ iqMIQhADCsEITKYAmEIRUAEIQlgCEIVqjsJnuMJhCFVIghCFYoeIAhCFYAEIQgAQhCABFyORIQhIrbow
                                 : (isDropAnimation ? min(220, elapsed * 119) : inkRadius)
                             guard radius > 1 else { return }
 
-                            // Mảng mực đen đặc, gồm hai bầu loang lớn nối liền nhau,
-                            // bám sát góc dưới trái giống ảnh tham chiếu.
-                            let r = radius
+                            // Silhouette follows the user's final reference: two joined
+                            // rounded lobes, with a smooth outer edge and no smoky tendrils.
+                            let scale = r / 220
+                            let w = size.width * 0.53 * scale
+                            let h = size.height * 0.29 * scale
                             var ink = Path()
                             ink.move(to: CGPoint(x: 0, y: size.height))
+                            ink.addLine(to: CGPoint(x: 0, y: size.height - h * 0.66))
                             ink.addCurve(
-                                to: CGPoint(x: r * 0.18, y: size.height - r * 1.18),
-                                control1: CGPoint(x: -r * 0.02, y: size.height - r * 0.42),
-                                control2: CGPoint(x: -r * 0.02, y: size.height - r * 0.96)
+                                to: CGPoint(x: w * 0.40, y: size.height - h * 0.92),
+                                control1: CGPoint(x: w * 0.02, y: size.height - h * 1.02),
+                                control2: CGPoint(x: w * 0.22, y: size.height - h * 1.06)
                             )
                             ink.addCurve(
-                                to: CGPoint(x: r * 0.82, y: size.height - r * 1.02),
-                                control1: CGPoint(x: r * 0.34, y: size.height - r * 1.48),
-                                control2: CGPoint(x: r * 0.70, y: size.height - r * 1.48)
+                                to: CGPoint(x: w * 0.66, y: size.height - h * 0.99),
+                                control1: CGPoint(x: w * 0.48, y: size.height - h * 0.82),
+                                control2: CGPoint(x: w * 0.54, y: size.height - h * 1.08)
                             )
                             ink.addCurve(
-                                to: CGPoint(x: r * 1.28, y: size.height - r * 0.72),
-                                control1: CGPoint(x: r * 1.04, y: size.height - r * 0.86),
-                                control2: CGPoint(x: r * 1.28, y: size.height - r * 0.94)
+                                to: CGPoint(x: w * 0.96, y: size.height - h * 0.69),
+                                control1: CGPoint(x: w * 0.83, y: size.height - h * 1.02),
+                                control2: CGPoint(x: w * 1.02, y: size.height - h * 0.91)
                             )
                             ink.addCurve(
-                                to: CGPoint(x: r * 1.02, y: size.height - r * 0.30),
-                                control1: CGPoint(x: r * 1.40, y: size.height - r * 0.48),
-                                control2: CGPoint(x: r * 1.26, y: size.height - r * 0.30)
+                                to: CGPoint(x: w * 0.78, y: size.height - h * 0.27),
+                                control1: CGPoint(x: w * 1.02, y: size.height - h * 0.49),
+                                control2: CGPoint(x: w * 0.91, y: size.height - h * 0.34)
                             )
                             ink.addCurve(
-                                to: CGPoint(x: r * 0.72, y: size.height),
-                                control1: CGPoint(x: r * 0.90, y: size.height - r * 0.12),
-                                control2: CGPoint(x: r * 0.82, y: size.height - r * 0.02)
+                                to: CGPoint(x: w * 0.72, y: size.height),
+                                control1: CGPoint(x: w * 0.78, y: size.height - h * 0.10),
+                                control2: CGPoint(x: w * 0.76, y: size.height - h * 0.02)
                             )
                             ink.closeSubpath()
-
-                            // Mực là một khối đen liền, viền hơi mềm nhưng không có quầng oval.
-                            context.fill(ink, with: .color(.black.opacity(0.98)))
+                            context.fill(ink, with: .color(.black))
                         }
                     }
                     .allowsHitTesting(false)
                 }
 
                 Color.clear
-                    .frame(width: 280, height: 280)
+                    .frame(width: geo.size.width * 0.82, height: geo.size.height * 0.62)
                     .contentShape(Rectangle())
                     .gesture(
                         DragGesture(minimumDistance: 0)
