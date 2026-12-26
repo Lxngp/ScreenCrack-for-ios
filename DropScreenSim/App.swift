@@ -190,7 +190,7 @@ struct ContentView: View {
         .onAppear {
             detector.start(sensitivity: sensitivity)
         }
-        .onChange(of: sensitivity) { _, value in
+        .onChange(of: sensitivity) { value in
             if detector.isMonitoring {
                 detector.start(sensitivity: value)
             }
@@ -218,7 +218,11 @@ struct ContentView: View {
                     ),
                     in: RoundedRectangle(cornerRadius: 14)
                 )
-                .shadow(color: .black.opacity(0.18), radius: 6, y: 3)
+                .shadow(
+                    color: .black.opacity(0.18),
+                    radius: 6,
+                    y: 3
+                )
 
             if !title.isEmpty {
                 Text(title)
@@ -271,14 +275,11 @@ final class DropDetector: ObservableObject {
                       let start = self.freeFallAt,
                       now.timeIntervalSince(start) < 1.2,
                       magnitude > 2.3 * self.sensitivity {
-
                 self.wasInFreeFall = false
                 self.freeFallAt = nil
                 self.triggerDrop()
-
             } else if let start = self.freeFallAt,
                       now.timeIntervalSince(start) > 1.2 {
-
                 self.wasInFreeFall = false
                 self.freeFallAt = nil
             }
@@ -374,7 +375,6 @@ struct DamageOverlay: View {
 
                     for i in 0..<12 {
                         var path = Path()
-
                         let x = size.width * (
                             0.62 + CGFloat(i % 5) * 0.075
                         )
