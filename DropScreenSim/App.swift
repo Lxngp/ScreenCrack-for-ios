@@ -10038,6 +10038,8 @@ iqMIQhADCsEITKYAmEIRUAEIQlgCEIVqjsJnuMJhCFVIghCFYoeIAhCFYAEIQgAQhCABFyORIQhIrbow
     @State private var growthBaseRadius: CGFloat = 0
     @State private var dropAnimationStartedAt: Date?
     @State private var isDropAnimation = false
+    @State private var inkTargetX: CGFloat = 0
+    @State private var inkTargetY: CGFloat = 0
 
     private let growthSpeed: CGFloat = 58
     private let maxInkRadius: CGFloat = 430
@@ -10066,8 +10068,14 @@ iqMIQhADCsEITKYAmEIRUAEIQlgCEIVqjsJnuMJhCFVIghCFYoeIAhCFYAEIQgAQhCABFyORIQhIrbow
                             // Silhouette follows the user's final reference: two joined
                             // rounded lobes, with a smooth outer edge and no smoky tendrils.
                             let scale = radius / 220
-                            let w = size.width * 0.53 * scale
-                            let h = size.height * 0.29 * scale
+                            // Holding a touch grows the existing silhouette toward that
+                            // touch point instead of enlarging it uniformly in every direction.
+                            let baseW = size.width * 0.53
+                            let baseH = size.height * 0.29
+                            let directionX = max(1, inkTargetX / max(1, baseW))
+                            let directionY = max(1, inkTargetY / max(1, baseH))
+                            let w = baseW * scale * directionX
+                            let h = baseH * scale * directionY
                             var ink = Path()
                             ink.move(to: CGPoint(x: 0, y: size.height))
                             ink.addLine(to: CGPoint(x: 0, y: size.height - h * 0.66))
@@ -10108,13 +10116,21 @@ iqMIQhADCsEITKYAmEIRUAEIQlgCEIVqjsJnuMJhCFVIghCFYoeIAhCFYAEIQgAQhCABFyORIQhIrbow
                     .contentShape(Rectangle())
                     .gesture(
                         DragGesture(minimumDistance: 0)
-                            .onChanged { _ in
-                                guard inkVisible, !isGrowing else { return }
-                                isDropAnimation = false
-                                inkRadius = max(inkRadius, 220)
-                                growthBaseRadius = inkRadius
-                                growthStartedAt = Date()
-                                isGrowing = true
+                            .onChanged { value in
+                                guard inkVisible else { return }
+                                // The touch surface is bottom-leading and covers 82% x 62%
+                                // of the screen. Convert its local point into the ink's
+                                // upward/rightward growth distance.
+                                inkTargetX = max(0, value.location.x)
+                                inkTargetY = max(0, geo.size.height * 0.62 - value.location.y)
+
+                                if !isGrowing {
+                                    isDropAnimation = false
+                                    inkRadius = max(inkRadius, 220)
+                                    growthBaseRadius = inkRadius
+                                    growthStartedAt = Date()
+                                    isGrowing = true
+                                }
                             }
                             .onEnded { _ in
                                 guard isGrowing else { return }
@@ -10124,6 +10140,18 @@ iqMIQhADCsEITKYAmEIRUAEIQlgCEIVqjsJnuMJhCFVIghCFYoeIAhCFYAEIQgAQhCABFyORIQhIrbow
                                 growthStartedAt = nil
                             }
                     )
+            }
+            .onAppear {
+                // Show the ink as soon as ScreenCrack opens; a detected drop can
+                // still restart the same entrance animation.
+                inkVisible = true
+                inkRadius = 0
+                isDropAnimation = true
+                dropAnimationStartedAt = Date()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.85) {
+                    inkRadius = 220
+                    isDropAnimation = false
+                }
             }
             .onChange(of: detector.dropID) { _ in
                 inkVisible = true
