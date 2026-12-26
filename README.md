@@ -1,4 +1,4 @@
-# ScreenCrack for iOS
+# Screen Crack Simulator (IOS)
 
 A realistic LCD ink damage simulation for iPhone.
 
@@ -34,7 +34,7 @@ ScreenCrack recreates the appearance of a damaged phone screen with a spreading 
 
 ## Project
 
-**Name:** ScreenCrack for iOS  
+**Name:** Screen Crack Simulator
 **Platform:** iOS  
 **Framework:** SwiftUI  
 **Motion Detection:** CoreMotion
