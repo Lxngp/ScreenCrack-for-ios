@@ -2527,7 +2527,7 @@ AElyUhDATcoFz1SkJYAwBZN6ieqdTKeAFoSEKElgBaEhCZMEJKFFrICkJKEJZAEJsG6ypDyLQkJJJuot
 qk0CeBxCaQojyCEhCBqWBY5pSaQotZG+8EJCEgUssWhIQgkLQkJTUN4AxclZ9pIJssXuoce4lljjklJWQLhHIfzQ1dllruyb1dka
 uyMgK8TssF9+iRq7I1dlBvAKJlCQhGR4HkJCFLiELuU5qumEtDY8ZH9VkrWUyHXS9XZJMraHGyX+Cda4qIDdSGqx7Dxgea7sltd2
 UdruyW13ZSUsjySWyndONl5qI13ZLa7spKWSslaylauyiauyc8TspAS2u7JbH2vso7XdkpruyfIgSPE7ITershPIH//Z
-""")!
+""", options: .ignoreUnknownCharacters)!
         return UIImage(data: data)!
     }()
 
