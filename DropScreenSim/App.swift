@@ -10032,200 +10032,146 @@ iqMIQhADCsEITKYAmEIRUAEIQlgCEIVqjsJnuMJhCFVIghCFYoeIAhCFYAEIQgAQhCABFyORIQhIrbow
 
     @StateObject private var detector = DropDetector()
     @State private var inkVisible = false
-    @State private var inkRadius: CGFloat = 0
-    @State private var isGrowing = false
-    @State private var growthStartedAt: Date?
-    @State private var growthBaseRadius: CGFloat = 0
-    @State private var dropAnimationStartedAt: Date?
-    @State private var isDropAnimation = false
-    @State private var inkTargetX: CGFloat = 0
-    @State private var inkTargetY: CGFloat = 0
-    @State private var inkScaleX: CGFloat = 1
-    @State private var inkScaleY: CGFloat = 1
-    @State private var flowBaseX: CGFloat = 1
-    @State private var flowBaseY: CGFloat = 1
-
-    private let flowSpeed: CGFloat = 0.34
-    private let maxInkRadius: CGFloat = 430
+    @State private var showModePicker = true
+    @State private var selectedMode = 0 // 1 = double tap, 2 = drop detection
 
     var body: some View {
         GeometryReader { geo in
-            ZStack(alignment: .bottomLeading) {
+            ZStack {
                 Image(uiImage: wallpaper)
                     .resizable()
                     .scaledToFill()
                     .frame(width: geo.size.width, height: geo.size.height)
                     .clipped()
 
+                // The ink is static after appearing. No press/hold spreading or
+                // touch marks are left on the wallpaper.
                 if inkVisible {
-                    TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !isGrowing && !isDropAnimation)) { timeline in
-                        Canvas { context, size in
-                            let elapsed = max(0, CGFloat(timeline.date.timeIntervalSince(
-                                isGrowing ? (growthStartedAt ?? timeline.date) :
-                                (dropAnimationStartedAt ?? timeline.date)
-                            )))
-                            // Drop reveals the complete initial ink immediately. While a
-                            // finger is held, only the edge toward that finger flows outward.
-                            let radius = isDropAnimation ? min(220, elapsed * 119) : inkRadius
-                            guard radius > 1 else { return }
-
-                            let scale = radius / 220
-                            let baseW = size.width * 0.53
-                            let baseH = size.height * 0.29
-                            let targetScaleX = max(1, inkTargetX / max(1, baseW))
-                            let targetScaleY = max(1, inkTargetY / max(1, baseH))
-                            let flowProgress = isGrowing ? min(1, elapsed * flowSpeed) : 0
-                            let directionX = inkScaleX + (targetScaleX - flowBaseX) * flowProgress
-                            let directionY = inkScaleY + (targetScaleY - flowBaseY) * flowProgress
-                            let w = baseW * scale * directionX
-                            let h = baseH * scale * directionY
-                            var ink = Path()
-                            ink.move(to: CGPoint(x: 0, y: size.height))
-                            ink.addLine(to: CGPoint(x: 0, y: size.height - h * 0.66))
-                            ink.addCurve(
-                                to: CGPoint(x: w * 0.40, y: size.height - h * 0.92),
-                                control1: CGPoint(x: w * 0.02, y: size.height - h * 1.02),
-                                control2: CGPoint(x: w * 0.22, y: size.height - h * 1.06)
-                            )
-                            ink.addCurve(
-                                to: CGPoint(x: w * 0.66, y: size.height - h * 0.99),
-                                control1: CGPoint(x: w * 0.48, y: size.height - h * 0.82),
-                                control2: CGPoint(x: w * 0.54, y: size.height - h * 1.08)
-                            )
-                            ink.addCurve(
-                                to: CGPoint(x: w * 0.96, y: size.height - h * 0.69),
-                                control1: CGPoint(x: w * 0.83, y: size.height - h * 1.02),
-                                control2: CGPoint(x: w * 1.02, y: size.height - h * 0.91)
-                            )
-                            ink.addCurve(
-                                to: CGPoint(x: w * 0.78, y: size.height - h * 0.27),
-                                control1: CGPoint(x: w * 1.02, y: size.height - h * 0.49),
-                                control2: CGPoint(x: w * 0.91, y: size.height - h * 0.34)
-                            )
-                            ink.addCurve(
-                                to: CGPoint(x: w * 0.72, y: size.height),
-                                control1: CGPoint(x: w * 0.78, y: size.height - h * 0.10),
-                                control2: CGPoint(x: w * 0.76, y: size.height - h * 0.02)
-                            )
-                            ink.closeSubpath()
-                            context.fill(ink, with: .color(.black))
-                        }
+                    Canvas { context, size in
+                        let w = size.width * 0.53
+                        let h = size.height * 0.29
+                        var ink = Path()
+                        ink.move(to: CGPoint(x: 0, y: size.height))
+                        ink.addLine(to: CGPoint(x: 0, y: size.height - h * 0.66))
+                        ink.addCurve(
+                            to: CGPoint(x: w * 0.40, y: size.height - h * 0.92),
+                            control1: CGPoint(x: w * 0.02, y: size.height - h * 1.02),
+                            control2: CGPoint(x: w * 0.22, y: size.height - h * 1.06)
+                        )
+                        ink.addCurve(
+                            to: CGPoint(x: w * 0.66, y: size.height - h * 0.99),
+                            control1: CGPoint(x: w * 0.48, y: size.height - h * 0.82),
+                            control2: CGPoint(x: w * 0.54, y: size.height - h * 1.08)
+                        )
+                        ink.addCurve(
+                            to: CGPoint(x: w * 0.96, y: size.height - h * 0.69),
+                            control1: CGPoint(x: w * 0.83, y: size.height - h * 1.02),
+                            control2: CGPoint(x: w * 1.02, y: size.height - h * 0.91)
+                        )
+                        ink.addCurve(
+                            to: CGPoint(x: w * 0.78, y: size.height - h * 0.27),
+                            control1: CGPoint(x: w * 1.02, y: size.height - h * 0.49),
+                            control2: CGPoint(x: w * 0.91, y: size.height - h * 0.34)
+                        )
+                        ink.addCurve(
+                            to: CGPoint(x: w * 0.72, y: size.height),
+                            control1: CGPoint(x: w * 0.78, y: size.height - h * 0.10),
+                            control2: CGPoint(x: w * 0.76, y: size.height - h * 0.02)
+                        )
+                        ink.closeSubpath()
+                        context.fill(ink, with: .color(.black))
                     }
                     .allowsHitTesting(false)
+                    .transition(.identity)
                 }
 
-                Color.clear
-                    .frame(width: geo.size.width * 0.82, height: geo.size.height * 0.62)
-                    .contentShape(Rectangle())
-                    .gesture(
-                        DragGesture(minimumDistance: 0)
-                            .onChanged { value in
-                                guard inkVisible else { return }
+                // Mode 1: a double tap creates the ink. Mode 2 is exclusively
+                // controlled by CoreMotion drop detection.
+                if !showModePicker && selectedMode == 1 {
+                    Color.clear
+                        .contentShape(Rectangle())
+                        .onTapGesture(count: 2) {
+                            guard !inkVisible else { return }
+                            inkVisible = true
+                        }
+                }
 
-                                // Start flowing only when the initial press lands ON
-                                // the visible ink silhouette, not anywhere on the screen.
-                                // The transparent gesture view begins at 38% screen height.
-                                let touchPoint = CGPoint(
-                                    x: value.location.x,
-                                    y: value.location.y + geo.size.height * 0.38
-                                )
-                                let hitW = geo.size.width * 0.53
-                                let hitH = geo.size.height * 0.29
-                                var hitPath = Path()
-                                hitPath.move(to: CGPoint(x: 0, y: geo.size.height))
-                                hitPath.addLine(to: CGPoint(x: 0, y: geo.size.height - hitH * 0.66))
-                                hitPath.addCurve(
-                                    to: CGPoint(x: hitW * 0.40, y: geo.size.height - hitH * 0.92),
-                                    control1: CGPoint(x: hitW * 0.02, y: geo.size.height - hitH * 1.02),
-                                    control2: CGPoint(x: hitW * 0.22, y: geo.size.height - hitH * 1.06)
-                                )
-                                hitPath.addCurve(
-                                    to: CGPoint(x: hitW * 0.66, y: geo.size.height - hitH * 0.99),
-                                    control1: CGPoint(x: hitW * 0.48, y: geo.size.height - hitH * 0.82),
-                                    control2: CGPoint(x: hitW * 0.54, y: geo.size.height - hitH * 1.08)
-                                )
-                                hitPath.addCurve(
-                                    to: CGPoint(x: hitW * 0.96, y: geo.size.height - hitH * 0.69),
-                                    control1: CGPoint(x: hitW * 0.83, y: geo.size.height - hitH * 1.02),
-                                    control2: CGPoint(x: hitW * 1.02, y: geo.size.height - hitH * 0.91)
-                                )
-                                hitPath.addCurve(
-                                    to: CGPoint(x: hitW * 0.78, y: geo.size.height - hitH * 0.27),
-                                    control1: CGPoint(x: hitW * 1.02, y: geo.size.height - hitH * 0.49),
-                                    control2: CGPoint(x: hitW * 0.91, y: geo.size.height - hitH * 0.34)
-                                )
-                                hitPath.addCurve(
-                                    to: CGPoint(x: hitW * 0.72, y: geo.size.height),
-                                    control1: CGPoint(x: hitW * 0.78, y: geo.size.height - hitH * 0.10),
-                                    control2: CGPoint(x: hitW * 0.76, y: geo.size.height - hitH * 0.02)
-                                )
-                                hitPath.closeSubpath()
+                if showModePicker {
+                    Color.black.opacity(0.42)
+                        .ignoresSafeArea()
+                    VStack(spacing: 18) {
+                        Text("Chọn chế độ")
+                            .font(.title2.bold())
+                            .foregroundColor(.white)
 
-                                if !isGrowing && !hitPath.contains(touchPoint) {
-                                    return
-                                }
-
-                                // Once a valid press starts on the ink, keep tracking
-                                // the finger so the ink flows gradually toward it.
-                                inkTargetX = max(0, value.location.x)
-                                inkTargetY = max(0, geo.size.height * 0.62 - value.location.y)
-
-                                if !isGrowing {
-                                    isDropAnimation = false
-                                    inkRadius = max(inkRadius, 220)
-                                    flowBaseX = inkScaleX
-                                    flowBaseY = inkScaleY
-                                    growthStartedAt = Date()
-                                    isGrowing = true
-                                }
+                        Button {
+                            detector.stop()
+                            selectedMode = 1
+                            inkVisible = false
+                            withAnimation(.easeOut(duration: 0.2)) {
+                                showModePicker = false
                             }
-                            .onEnded { _ in
-                                guard isGrowing else { return }
-                                let elapsed = CGFloat(Date().timeIntervalSince(growthStartedAt ?? Date()))
-                                let progress = min(1, elapsed * flowSpeed)
-                                let baseW = geo.size.width * 0.53
-                                let baseH = geo.size.height * 0.29
-                                let targetScaleX = max(1, inkTargetX / max(1, baseW))
-                                let targetScaleY = max(1, inkTargetY / max(1, baseH))
-                                inkScaleX += (targetScaleX - flowBaseX) * progress
-                                inkScaleY += (targetScaleY - flowBaseY) * progress
-                                flowBaseX = inkScaleX
-                                flowBaseY = inkScaleY
-                                isGrowing = false
-                                growthStartedAt = nil
+                        } label: {
+                            VStack(spacing: 5) {
+                                Text("1. Chạm 2 lần")
+                                    .font(.headline)
+                                Text("Chạm đúp màn hình để tạo vết mực")
+                                    .font(.caption)
+                                    .opacity(0.85)
                             }
-                    )
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 13)
+                            .background(Color.white.opacity(0.16))
+                            .clipShape(RoundedRectangle(cornerRadius: 13))
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundColor(.white)
+
+                        Button {
+                            selectedMode = 2
+                            inkVisible = false
+                            detector.start()
+                            withAnimation(.easeOut(duration: 0.2)) {
+                                showModePicker = false
+                            }
+                        } label: {
+                            VStack(spacing: 5) {
+                                Text("2. Máy tự phát hiện khi rơi")
+                                    .font(.headline)
+                                Text("Tự tạo vết mực khi phát hiện cú rơi")
+                                    .font(.caption)
+                                    .opacity(0.85)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 13)
+                            .background(Color.white.opacity(0.16))
+                            .clipShape(RoundedRectangle(cornerRadius: 13))
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundColor(.white)
+                    }
+                    .padding(22)
+                    .frame(maxWidth: 330)
+                    .background(.ultraThinMaterial)
+                    .clipShape(RoundedRectangle(cornerRadius: 22))
+                    .padding(.horizontal, 24)
+                }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .onAppear {
-                // Wait for an actual detected drop. Do not show ink just by
-                // opening the app.
+                // Show the mode chooser every time the app is launched.
+                detector.stop()
                 inkVisible = false
-                inkRadius = 0
-                isGrowing = false
-                isDropAnimation = false
-                inkScaleX = 1
-                inkScaleY = 1
-                flowBaseX = 1
-                flowBaseY = 1
+                selectedMode = 0
+                showModePicker = true
             }
             .onChange(of: detector.dropID) { _ in
-                // The ink must appear fully and immediately when a drop is detected.
+                guard selectedMode == 2 else { return }
                 inkVisible = true
-                isGrowing = false
-                growthStartedAt = nil
-                isDropAnimation = false
-                dropAnimationStartedAt = nil
-                inkRadius = 220
-                growthBaseRadius = 220
-                inkScaleX = 1
-                inkScaleY = 1
-                flowBaseX = 1
-                flowBaseY = 1
             }
         }
         .ignoresSafeArea()
         .statusBarHidden(false)
-        .onAppear { detector.start() }
         .onDisappear { detector.stop() }
     }
 }
@@ -10239,6 +10185,8 @@ final class DropDetector: ObservableObject {
 
     func start() {
         guard motion.isAccelerometerAvailable, !motion.isAccelerometerActive else { return }
+        hasTriggered = false
+        freeFallTime = nil
         motion.accelerometerUpdateInterval = 0.02
         motion.startAccelerometerUpdates(to: .main) { [weak self] data, error in
             guard let self, let data, error == nil, !self.hasTriggered else { return }
