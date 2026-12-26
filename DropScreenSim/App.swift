@@ -10285,6 +10285,15 @@ UklGRv6IAABXRUJQVlA4WAoAAAAgAAAAJwUAAQIASUNDUMgBAAAAAAHIAAAAAAQwAABtbnRyUkdCIFhZ
                         }
                         .buttonStyle(.plain)
                         .foregroundColor(.white)
+
+                        HStack {
+                            Spacer()
+                            Text("@lxng.091")
+                                .font(.system(size: 9, weight: .regular))
+                                .foregroundColor(.white.opacity(0.32))
+                        }
+                        .padding(.top, -10)
+                        .padding(.trailing, 3)
                     }
                     .padding(22)
                     .frame(maxWidth: 330)
