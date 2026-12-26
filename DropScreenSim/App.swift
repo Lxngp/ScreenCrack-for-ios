@@ -1,6 +1,7 @@
 import SwiftUI
 import UIKit
 import CoreMotion
+import PhotosUI
 
 @main
 struct DropScreenSimApp: App {
@@ -10034,11 +10035,14 @@ iqMIQhADCsEITKYAmEIRUAEIQlgCEIVqjsJnuMJhCFVIghCFYoeIAhCFYAEIQgAQhCABFyORIQhIrbow
     @State private var inkVisible = false
     @State private var showModePicker = true
     @State private var selectedMode = 0 // 1 = double tap, 2 = drop detection
+    @State private var isVietnamese = true
+    @State private var customWallpaper: UIImage?
+    @State private var selectedWallpaperItem: PhotosPickerItem?
 
     var body: some View {
         GeometryReader { geo in
             ZStack {
-                Image(uiImage: wallpaper)
+                Image(uiImage: customWallpaper ?? wallpaper)
                     .resizable()
                     .scaledToFill()
                     .frame(width: geo.size.width, height: geo.size.height)
@@ -10100,9 +10104,39 @@ iqMIQhADCsEITKYAmEIRUAEIQlgCEIVqjsJnuMJhCFVIghCFYoeIAhCFYAEIQgAQhCABFyORIQhIrbow
                     Color.black.opacity(0.42)
                         .ignoresSafeArea()
                     VStack(spacing: 18) {
-                        Text("Chọn chế độ")
+                        Text(isVietnamese ? "Chọn chế độ" : "Choose a mode")
                             .font(.title2.bold())
                             .foregroundColor(.white)
+
+                        Button {
+                            isVietnamese.toggle()
+                        } label: {
+                            HStack(spacing: 8) {
+                                Image(systemName: "globe")
+                                Text(isVietnamese ? "Tiếng Việt" : "English")
+                                Image(systemName: "chevron.down")
+                                    .font(.caption2)
+                            }
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundColor(.white)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 9)
+                            .screenCrackGlass(cornerRadius: 18)
+                        }
+                        .buttonStyle(.plain)
+
+                        PhotosPicker(selection: $selectedWallpaperItem, matching: .images, photoLibrary: .shared()) {
+                            HStack(spacing: 8) {
+                                Image(systemName: "photo.on.rectangle.angled")
+                                Text(isVietnamese ? "Thay hình nền màn hình chính" : "Change home screen wallpaper")
+                            }
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundColor(.white)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 12)
+                            .screenCrackGlass(cornerRadius: 13)
+                        }
+                        .buttonStyle(.plain)
 
                         Button {
                             detector.stop()
@@ -10113,16 +10147,15 @@ iqMIQhADCsEITKYAmEIRUAEIQlgCEIVqjsJnuMJhCFVIghCFYoeIAhCFYAEIQgAQhCABFyORIQhIrbow
                             }
                         } label: {
                             VStack(spacing: 5) {
-                                Text("1. Chạm 2 lần")
+                                Text(isVietnamese ? "1. Chạm 2 lần" : "1. Double tap")
                                     .font(.headline)
-                                Text("Chạm đúp màn hình để tạo vết mực")
+                                Text(isVietnamese ? "Chạm đúp màn hình để tạo vết mực" : "Double-tap the screen to create the ink")
                                     .font(.caption)
                                     .opacity(0.85)
                             }
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 13)
-                            .background(Color.white.opacity(0.16))
-                            .clipShape(RoundedRectangle(cornerRadius: 13))
+                            .screenCrackGlass(cornerRadius: 13)
                         }
                         .buttonStyle(.plain)
                         .foregroundColor(.white)
@@ -10136,24 +10169,22 @@ iqMIQhADCsEITKYAmEIRUAEIQlgCEIVqjsJnuMJhCFVIghCFYoeIAhCFYAEIQgAQhCABFyORIQhIrbow
                             }
                         } label: {
                             VStack(spacing: 5) {
-                                Text("2. Máy tự phát hiện khi rơi")
+                                Text(isVietnamese ? "2. Máy tự phát hiện khi rơi" : "2. Detect a drop automatically")
                                     .font(.headline)
-                                Text("Tự tạo vết mực khi phát hiện cú rơi")
+                                Text(isVietnamese ? "Tự tạo vết mực khi phát hiện cú rơi" : "Create the ink when a drop is detected")
                                     .font(.caption)
                                     .opacity(0.85)
                             }
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 13)
-                            .background(Color.white.opacity(0.16))
-                            .clipShape(RoundedRectangle(cornerRadius: 13))
+                            .screenCrackGlass(cornerRadius: 13)
                         }
                         .buttonStyle(.plain)
                         .foregroundColor(.white)
                     }
                     .padding(22)
                     .frame(maxWidth: 330)
-                    .background(.ultraThinMaterial)
-                    .clipShape(RoundedRectangle(cornerRadius: 22))
+                    .screenCrackGlass(cornerRadius: 22)
                     .padding(.horizontal, 24)
                 }
             }
@@ -10169,10 +10200,42 @@ iqMIQhADCsEITKYAmEIRUAEIQlgCEIVqjsJnuMJhCFVIghCFYoeIAhCFYAEIQgAQhCABFyORIQhIrbow
                 guard selectedMode == 2 else { return }
                 inkVisible = true
             }
+            .onChange(of: selectedWallpaperItem) { newItem in
+                guard let newItem else { return }
+                Task {
+                    if let data = try? await newItem.loadTransferable(type: Data.self),
+                       let image = UIImage(data: data) {
+                        await MainActor.run { customWallpaper = image }
+                    }
+                }
+            }
         }
         .ignoresSafeArea()
         .statusBarHidden(false)
         .onDisappear { detector.stop() }
+    }
+}
+
+// Uses the native iOS 26 Liquid Glass material when available,
+// with an ultra-thin material fallback on earlier iOS versions.
+private extension View {
+    @ViewBuilder
+    func screenCrackGlass(cornerRadius: CGFloat) -> some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        if #available(iOS 26.0, *) {
+            self
+                .background(.clear)
+                .glassEffect(.regular, in: shape)
+                .overlay {
+                    shape.strokeBorder(Color.white.opacity(0.22), lineWidth: 0.8)
+                }
+        } else {
+            self
+                .background(.ultraThinMaterial, in: shape)
+                .overlay {
+                    shape.strokeBorder(Color.white.opacity(0.18), lineWidth: 0.8)
+                }
+        }
     }
 }
 
