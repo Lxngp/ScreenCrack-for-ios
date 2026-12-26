@@ -10,6 +10,11 @@ struct DropScreenSimApp: App {
     }
 }
 
+private struct InkBlot {
+    let origin: CGPoint
+    var radius: CGFloat
+}
+
 struct ContentView: View {
     private let wallpaper: UIImage = {
         let base64 = """
@@ -10038,10 +10043,11 @@ iqMIQhADCsEITKYAmEIRUAEIQlgCEIVqjsJnuMJhCFVIghCFYoeIAhCFYAEIQgAQhCABFyORIQhIrbow
     @State private var isVietnamese = false
     @State private var customWallpaper: UIImage?
     @State private var selectedWallpaperItem: PhotosPickerItem?
+    @State private var completedInkBlots: [InkBlot] = []
     @State private var inkPressOrigin: CGPoint = .zero
     @State private var inkPressStartedAt: Date?
-    @State private var inkPressEndedAt: Date?
     @State private var inkPressActive = false
+    @State private var activeInkRadius: CGFloat = 0
 
     var body: some View {
         GeometryReader { geo in
@@ -10093,34 +10099,39 @@ iqMIQhADCsEITKYAmEIRUAEIQlgCEIVqjsJnuMJhCFVIghCFYoeIAhCFYAEIQgAQhCABFyORIQhIrbow
                     .transition(.identity)
                 }
 
-                // A held touch creates a slowly expanding, organic ink blot.
-                // Its center stays at the initial touch point; moving the finger
-                // does not stretch the ink into a trail.
-                if let startedAt = inkPressStartedAt {
+                // Blots grow only from the existing ink. Completed blots remain
+                // on screen when another part of the ink is pressed.
+                if !completedInkBlots.isEmpty || inkPressStartedAt != nil {
                     TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !inkPressActive)) { timeline in
-                        let endTime = inkPressEndedAt ?? timeline.date
-                        let elapsed = max(0, endTime.timeIntervalSince(startedAt) - 0.32)
+                        let elapsed = inkPressStartedAt.map { max(0, timeline.date.timeIntervalSince($0) - 0.32) } ?? 0
                         let progress = min(1, elapsed / 2.8)
-                        let radius = 12 + progress * min(geo.size.width, geo.size.height) * 0.72
+                        let growingRadius = inkPressStartedAt == nil ? 0 :
+                            12 + progress * min(geo.size.width, geo.size.height) * 0.72
                         Canvas { context, size in
-                            guard elapsed > 0 else { return }
-                            var blot = Path()
-                            let points = 64
-                            for index in 0...points {
-                                let angle = Double(index) / Double(points) * .pi * 2
-                                let wobble = 1.0
-                                    + 0.075 * sin(angle * 3.0 + 0.7)
-                                    + 0.045 * sin(angle * 5.0 - 1.2)
-                                    + 0.025 * sin(angle * 9.0 + 0.4)
-                                let r = radius * wobble
-                                let point = CGPoint(
-                                    x: inkPressOrigin.x + CGFloat(cos(angle) * r),
-                                    y: inkPressOrigin.y + CGFloat(sin(angle) * r)
+                            for blob in completedInkBlots {
+                                context.fill(
+                                    Circle().path(in: CGRect(x: blob.origin.x - blob.radius,
+                                                             y: blob.origin.y - blob.radius,
+                                                             width: blob.radius * 2, height: blob.radius * 2)),
+                                    with: .color(.black.opacity(0.96))
                                 )
-                                if index == 0 { blot.move(to: point) } else { blot.addLine(to: point) }
                             }
-                            blot.closeSubpath()
-                            context.fill(blot, with: .color(.black.opacity(0.96)))
+                            if inkPressStartedAt != nil && growingRadius > 0 {
+                                var blot = Path()
+                                let points = 64
+                                for index in 0...points {
+                                    let angle = Double(index) / Double(points) * .pi * 2
+                                    let wobble = 1.0 + 0.075 * sin(angle * 3.0 + 0.7)
+                                        + 0.045 * sin(angle * 5.0 - 1.2)
+                                        + 0.025 * sin(angle * 9.0 + 0.4)
+                                    let r = growingRadius * wobble
+                                    let point = CGPoint(x: inkPressOrigin.x + CGFloat(cos(angle) * r),
+                                                        y: inkPressOrigin.y + CGFloat(sin(angle) * r))
+                                    if index == 0 { blot.move(to: point) } else { blot.addLine(to: point) }
+                                }
+                                blot.closeSubpath()
+                                context.fill(blot, with: .color(.black.opacity(0.96)))
+                            }
                         }
                         .allowsHitTesting(false)
                     }
@@ -10156,11 +10167,7 @@ iqMIQhADCsEITKYAmEIRUAEIQlgCEIVqjsJnuMJhCFVIghCFYoeIAhCFYAEIQgAQhCABFyORIQhIrbow
                                     .frame(maxWidth: .infinity)
                                     .padding(.vertical, 10)
                                     .background(isVietnamese ? Color.white.opacity(0.08) : Color.white.opacity(0.22))
-                                    .screenCrackGlass(cornerRadius: 14)
-                                    .overlay {
-                                        RoundedRectangle(cornerRadius: 14)
-                                            .stroke(Color.white.opacity(isVietnamese ? 0.18 : 0.65), lineWidth: isVietnamese ? 0.7 : 1.4)
-                                    }
+                                    .screenCrackGlass(cornerRadius: 14, outlined: false)
                             }
                             .buttonStyle(.plain)
 
@@ -10173,11 +10180,7 @@ iqMIQhADCsEITKYAmEIRUAEIQlgCEIVqjsJnuMJhCFVIghCFYoeIAhCFYAEIQgAQhCABFyORIQhIrbow
                                     .frame(maxWidth: .infinity)
                                     .padding(.vertical, 10)
                                     .background(isVietnamese ? Color.white.opacity(0.22) : Color.white.opacity(0.08))
-                                    .screenCrackGlass(cornerRadius: 14)
-                                    .overlay {
-                                        RoundedRectangle(cornerRadius: 14)
-                                            .stroke(Color.white.opacity(isVietnamese ? 0.65 : 0.18), lineWidth: isVietnamese ? 1.4 : 0.7)
-                                    }
+                                    .screenCrackGlass(cornerRadius: 14, outlined: false)
                             }
                             .buttonStyle(.plain)
                         }
@@ -10249,17 +10252,23 @@ iqMIQhADCsEITKYAmEIRUAEIQlgCEIVqjsJnuMJhCFVIghCFYoeIAhCFYAEIQgAQhCABFyORIQhIrbow
             .simultaneousGesture(
                 DragGesture(minimumDistance: 0, coordinateSpace: .local)
                     .onChanged { value in
-                        guard !showModePicker else { return }
-                        if !inkPressActive {
-                            inkPressOrigin = value.startLocation
-                            inkPressStartedAt = Date()
-                            inkPressEndedAt = nil
-                            inkPressActive = true
-                        }
+                        guard !showModePicker, selectedMode == 1, inkVisible,
+                              inkPressStartedAt == nil,
+                              isOnExistingInk(value.startLocation, size: geo.size) else { return }
+                        inkPressOrigin = value.startLocation
+                        inkPressStartedAt = Date()
+                        inkPressActive = true
                     }
                     .onEnded { _ in
-                        guard inkPressActive else { return }
-                        inkPressEndedAt = Date()
+                        guard inkPressStartedAt != nil else { return }
+                        let elapsed = max(0, Date().timeIntervalSince(inkPressStartedAt!) - 0.32)
+                        let progress = min(1, elapsed / 2.8)
+                        let radius = elapsed <= 0 ? 0 :
+                            12 + progress * min(geo.size.width, geo.size.height) * 0.72
+                        if radius > 0 {
+                            completedInkBlots.append(InkBlot(origin: inkPressOrigin, radius: radius))
+                        }
+                        inkPressStartedAt = nil
                         inkPressActive = false
                     }
             )
@@ -10268,8 +10277,8 @@ iqMIQhADCsEITKYAmEIRUAEIQlgCEIVqjsJnuMJhCFVIghCFYoeIAhCFYAEIQgAQhCABFyORIQhIrbow
                 detector.stop()
                 inkVisible = false
                 inkPressStartedAt = nil
-                inkPressEndedAt = nil
                 inkPressActive = false
+                completedInkBlots = []
                 selectedMode = 0
                 showModePicker = true
             }
@@ -10291,26 +10300,58 @@ iqMIQhADCsEITKYAmEIRUAEIQlgCEIVqjsJnuMJhCFVIghCFYoeIAhCFYAEIQgAQhCABFyORIQhIrbow
         .statusBarHidden(false)
         .onDisappear { detector.stop() }
     }
+
+    private func isOnExistingInk(_ point: CGPoint, size: CGSize) -> Bool {
+        let w = size.width * 0.53
+        let h = size.height * 0.29
+        var path = Path()
+        path.move(to: CGPoint(x: 0, y: size.height))
+        path.addLine(to: CGPoint(x: 0, y: size.height - h * 0.66))
+        path.addCurve(to: CGPoint(x: w * 0.40, y: size.height - h * 0.92),
+                      control1: CGPoint(x: w * 0.02, y: size.height - h * 1.02),
+                      control2: CGPoint(x: w * 0.22, y: size.height - h * 1.06))
+        path.addCurve(to: CGPoint(x: w * 0.66, y: size.height - h * 0.99),
+                      control1: CGPoint(x: w * 0.48, y: size.height - h * 0.82),
+                      control2: CGPoint(x: w * 0.54, y: size.height - h * 1.08))
+        path.addCurve(to: CGPoint(x: w * 0.96, y: size.height - h * 0.69),
+                      control1: CGPoint(x: w * 0.83, y: size.height - h * 1.02),
+                      control2: CGPoint(x: w * 1.02, y: size.height - h * 0.91))
+        path.addCurve(to: CGPoint(x: w * 0.78, y: size.height - h * 0.27),
+                      control1: CGPoint(x: w * 1.02, y: size.height - h * 0.49),
+                      control2: CGPoint(x: w * 0.91, y: size.height - h * 0.34))
+        path.addCurve(to: CGPoint(x: w * 0.72, y: size.height),
+                      control1: CGPoint(x: w * 0.78, y: size.height - h * 0.10),
+                      control2: CGPoint(x: w * 0.76, y: size.height - h * 0.02))
+        path.closeSubpath()
+        if path.contains(point) { return true }
+        return completedInkBlots.contains { blob in
+            hypot(point.x - blob.origin.x, point.y - blob.origin.y) <= blob.radius
+        }
+    }
 }
 
 // Uses the native iOS 26 Liquid Glass material when available,
 // with an ultra-thin material fallback on earlier iOS versions.
 private extension View {
     @ViewBuilder
-    func screenCrackGlass(cornerRadius: CGFloat) -> some View {
+    func screenCrackGlass(cornerRadius: CGFloat, outlined: Bool = true) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         if #available(iOS 26.0, *) {
             self
                 .background(.clear)
                 .glassEffect(.regular, in: shape)
                 .overlay {
-                    shape.strokeBorder(Color.white.opacity(0.22), lineWidth: 0.8)
+                    if outlined {
+                        shape.strokeBorder(Color.white.opacity(0.22), lineWidth: 0.8)
+                    }
                 }
         } else {
             self
                 .background(.ultraThinMaterial, in: shape)
                 .overlay {
-                    shape.strokeBorder(Color.white.opacity(0.18), lineWidth: 0.8)
+                    if outlined {
+                        shape.strokeBorder(Color.white.opacity(0.18), lineWidth: 0.8)
+                    }
                 }
         }
     }
