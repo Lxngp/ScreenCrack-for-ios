@@ -10038,6 +10038,10 @@ iqMIQhADCsEITKYAmEIRUAEIQlgCEIVqjsJnuMJhCFVIghCFYoeIAhCFYAEIQgAQhCABFyORIQhIrbow
     @State private var isVietnamese = true
     @State private var customWallpaper: UIImage?
     @State private var selectedWallpaperItem: PhotosPickerItem?
+    @State private var inkPressOrigin: CGPoint = .zero
+    @State private var inkPressStartedAt: Date?
+    @State private var inkPressEndedAt: Date?
+    @State private var inkPressActive = false
 
     var body: some View {
         GeometryReader { geo in
@@ -10089,7 +10093,41 @@ iqMIQhADCsEITKYAmEIRUAEIQlgCEIVqjsJnuMJhCFVIghCFYoeIAhCFYAEIQgAQhCABFyORIQhIrbow
                     .transition(.identity)
                 }
 
-                // Mode 1: a double tap creates the ink. Mode 2 is exclusively
+                // A held touch creates a slowly expanding, organic ink blot.
+                // Its center stays at the initial touch point; moving the finger
+                // does not stretch the ink into a trail.
+                if let startedAt = inkPressStartedAt {
+                    TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !inkPressActive)) { timeline in
+                        let endTime = inkPressEndedAt ?? timeline.date
+                        let elapsed = max(0, endTime.timeIntervalSince(startedAt) - 0.32)
+                        let progress = min(1, elapsed / 2.8)
+                        let radius = 12 + progress * min(geo.size.width, geo.size.height) * 0.72
+                        Canvas { context, size in
+                            guard elapsed > 0 else { return }
+                            var blot = Path()
+                            let points = 64
+                            for index in 0...points {
+                                let angle = Double(index) / Double(points) * .pi * 2
+                                let wobble = 1.0
+                                    + 0.075 * sin(angle * 3.0 + 0.7)
+                                    + 0.045 * sin(angle * 5.0 - 1.2)
+                                    + 0.025 * sin(angle * 9.0 + 0.4)
+                                let r = radius * wobble
+                                let point = CGPoint(
+                                    x: inkPressOrigin.x + CGFloat(cos(angle) * r),
+                                    y: inkPressOrigin.y + CGFloat(sin(angle) * r)
+                                )
+                                if index == 0 { blot.move(to: point) } else { blot.addLine(to: point) }
+                            }
+                            blot.closeSubpath()
+                            context.fill(blot, with: .color(.black.opacity(0.96)))
+                        }
+                        .allowsHitTesting(false)
+                    }
+                    .allowsHitTesting(false)
+                }
+
+                // Mode 1: a double tap creates the original ink shape. Mode 2 is exclusively
                 // controlled by CoreMotion drop detection.
                 if !showModePicker && selectedMode == 1 {
                     Color.clear
@@ -10189,10 +10227,30 @@ iqMIQhADCsEITKYAmEIRUAEIQlgCEIVqjsJnuMJhCFVIghCFYoeIAhCFYAEIQgAQhCABFyORIQhIrbow
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 0, coordinateSpace: .local)
+                    .onChanged { value in
+                        guard !showModePicker else { return }
+                        if !inkPressActive {
+                            inkPressOrigin = value.startLocation
+                            inkPressStartedAt = Date()
+                            inkPressEndedAt = nil
+                            inkPressActive = true
+                        }
+                    }
+                    .onEnded { _ in
+                        guard inkPressActive else { return }
+                        inkPressEndedAt = Date()
+                        inkPressActive = false
+                    }
+            )
             .onAppear {
                 // Show the mode chooser every time the app is launched.
                 detector.stop()
                 inkVisible = false
+                inkPressStartedAt = nil
+                inkPressEndedAt = nil
+                inkPressActive = false
                 selectedMode = 0
                 showModePicker = true
             }
@@ -10229,13 +10287,53 @@ private extension View {
                 .overlay {
                     shape.strokeBorder(Color.white.opacity(0.22), lineWidth: 0.8)
                 }
+                .modifier(InteractiveGlassTouch())
         } else {
             self
                 .background(.ultraThinMaterial, in: shape)
                 .overlay {
                     shape.strokeBorder(Color.white.opacity(0.18), lineWidth: 0.8)
                 }
+                .modifier(InteractiveGlassTouch())
         }
+    }
+}
+
+private struct InteractiveGlassTouch: ViewModifier {
+    @GestureState private var dragOffset: CGSize = .zero
+
+    func body(content: Content) -> some View {
+        content
+            .rotation3DEffect(
+                .degrees(Double(-dragOffset.width / 18)),
+                axis: (x: 0, y: 1, z: 0),
+                perspective: 0.55
+            )
+            .rotation3DEffect(
+                .degrees(Double(dragOffset.height / 18)),
+                axis: (x: 1, y: 0, z: 0),
+                perspective: 0.55
+            )
+            .overlay {
+                GeometryReader { proxy in
+                    RadialGradient(
+                        colors: [.white.opacity(dragOffset == .zero ? 0.0 : 0.34), .clear],
+                        center: UnitPoint(
+                            x: min(1, max(0, 0.5 + dragOffset.width / max(proxy.size.width, 1))),
+                            y: min(1, max(0, 0.5 + dragOffset.height / max(proxy.size.height, 1)))
+                        ),
+                        startRadius: 2,
+                        endRadius: max(proxy.size.width, proxy.size.height) * 0.9
+                    )
+                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .allowsHitTesting(false)
+                }
+            }
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 0)
+                    .updating($dragOffset) { value, state, _ in state = value.translation }
+            )
+            .animation(.spring(response: 0.42, dampingFraction: 0.72), value: dragOffset)
     }
 }
 
