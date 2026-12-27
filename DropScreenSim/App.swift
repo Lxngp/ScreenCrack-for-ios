@@ -10521,6 +10521,18 @@ UklGRv6IAABXRUJQVlA4WAoAAAAgAAAAJwUAAQIASUNDUMgBAAAAAAHIAAAAAAQwAABtbnRyUkdCIFhZ
                     .padding(22)
                     .frame(maxWidth: 330)
                     .screenCrackGlass(cornerRadius: 22)
+                    // Animate the actual menu card (not the wallpaper warning overlay):
+                    // the card expands with its contents while the controls slide down.
+                    .transition(
+                        .asymmetric(
+                            insertion: .move(edge: .top).combined(with: .opacity),
+                            removal: .opacity
+                        )
+                    )
+                    .animation(
+                        .spring(response: 0.62, dampingFraction: 0.82),
+                        value: showModePicker
+                    )
                     .padding(.horizontal, 24)
                 }
             }
@@ -10589,8 +10601,7 @@ UklGRv6IAABXRUJQVlA4WAoAAAAgAAAAJwUAAQIASUNDUMgBAAAAAAHIAAAAAAQwAABtbnRyUkdCIFhZ
                         }
                         .padding(.horizontal, 24)
                     }
-                    .transition(.move(edge: .top).combined(with: .opacity))
-                    .animation(.spring(response: 0.52, dampingFraction: 0.86), value: showModePicker)
+                    .transition(.opacity)
                     .zIndex(10)
                 }
             }
