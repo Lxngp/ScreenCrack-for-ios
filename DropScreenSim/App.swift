@@ -16,6 +16,7 @@ private struct InkBlot {
 }
 
 struct ContentView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private let wallpaper: UIImage = {
         let base64 = """
 
@@ -10059,6 +10060,10 @@ UklGRv6IAABXRUJQVlA4WAoAAAAgAAAAJwUAAQIASUNDUMgBAAAAAAHIAAAAAAQwAABtbnRyUkdCIFhZ
     @State private var inkPressStartedAt: Date?
     @State private var inkPressActive = false
     @State private var activeInkRadius: CGFloat = 0
+    @State private var screenPulseActive = false
+    @State private var inkEnabled = true
+    @State private var blinkEnabled = true
+    @State private var hasInkTriggered = false
 
     var body: some View {
         GeometryReader { geo in
@@ -10068,6 +10073,80 @@ UklGRv6IAABXRUJQVlA4WAoAAAAgAAAAJwUAAQIASUNDUMgBAAAAAAHIAAAAAAQwAABtbnRyUkdCIFhZ
                     .scaledToFill()
                     .frame(width: geo.size.width, height: geo.size.height)
                     .clipped()
+
+                // Gentle, slow dimming pulse limited to the lower half of the screen.
+                GeometryReader { pulseGeometry in
+                    VStack(spacing: 0) {
+                        Spacer(minLength: 0)
+                        Rectangle()
+                            .fill(Color.black)
+                            .frame(height: pulseGeometry.size.height * 0.5)
+                            .opacity(screenPulseActive && !reduceMotion ? 0.22 : 0)
+                    }
+                    .frame(width: pulseGeometry.size.width, height: pulseGeometry.size.height)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                }
+
+                if !showModePicker && selectedMode != 0 {
+                    VStack {
+                        Spacer()
+                        HStack(spacing: 10) {
+                            Button {
+                                inkEnabled.toggle()
+                                if inkEnabled && hasInkTriggered {
+                                    inkVisible = true
+                                } else if !inkEnabled {
+                                    inkVisible = false
+                                    screenPulseActive = false
+                                }
+                            } label: {
+                                Label(
+                                    isVietnamese
+                                        ? (inkEnabled ? "Mực: Bật" : "Mực: Tắt")
+                                        : (inkEnabled ? "Ink: On" : "Ink: Off"),
+                                    systemImage: inkEnabled ? "drop.fill" : "drop"
+                                )
+                                .font(.caption.weight(.semibold))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.8)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 12)
+                                .screenCrackGlass(cornerRadius: 13)
+                            }
+                            .buttonStyle(.plain)
+
+                            Button {
+                                blinkEnabled.toggle()
+                                if !blinkEnabled {
+                                    screenPulseActive = false
+                                } else if inkVisible && !reduceMotion {
+                                    withAnimation(.easeInOut(duration: 1.2).repeatForever(autoreverses: true)) {
+                                        screenPulseActive = true
+                                    }
+                                }
+                            } label: {
+                                Label(
+                                    isVietnamese
+                                        ? (blinkEnabled ? "Nháy: Bật" : "Nháy: Tắt")
+                                        : (blinkEnabled ? "Flash: On" : "Flash: Off"),
+                                    systemImage: blinkEnabled ? "sun.max.fill" : "sun.max"
+                                )
+                                .font(.caption.weight(.semibold))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.8)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 12)
+                                .screenCrackGlass(cornerRadius: 13)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 18)
+                        .padding(.bottom, 34)
+                    }
+                    .transition(.opacity)
+                }
 
                 // The ink is static after appearing. No press/hold spreading or
                 // touch marks are left on the wallpaper.
@@ -10163,7 +10242,8 @@ UklGRv6IAABXRUJQVlA4WAoAAAAgAAAAJwUAAQIASUNDUMgBAAAAAAHIAAAAAAQwAABtbnRyUkdCIFhZ
                     Color.clear
                         .contentShape(Rectangle())
                         .onTapGesture(count: 2) {
-                            guard !inkVisible else { return }
+                            guard inkEnabled, !inkVisible else { return }
+                            hasInkTriggered = true
                             inkVisible = true
                         }
                 }
@@ -10245,6 +10325,7 @@ UklGRv6IAABXRUJQVlA4WAoAAAAgAAAAJwUAAQIASUNDUMgBAAAAAAHIAAAAAAQwAABtbnRyUkdCIFhZ
                         Button {
                             detector.stop()
                             selectedMode = 1
+                            hasInkTriggered = false
                             inkVisible = false
                             withAnimation(.easeOut(duration: 0.2)) {
                                 showModePicker = false
@@ -10266,6 +10347,7 @@ UklGRv6IAABXRUJQVlA4WAoAAAAgAAAAJwUAAQIASUNDUMgBAAAAAAHIAAAAAAQwAABtbnRyUkdCIFhZ
 
                         Button {
                             selectedMode = 2
+                            hasInkTriggered = false
                             inkVisible = false
                             detector.start()
                             withAnimation(.easeOut(duration: 0.2)) {
@@ -10398,6 +10480,10 @@ UklGRv6IAABXRUJQVlA4WAoAAAAgAAAAJwUAAQIASUNDUMgBAAAAAAHIAAAAAAQwAABtbnRyUkdCIFhZ
                 // Show the mode chooser every time the app is launched.
                 detector.stop()
                 inkVisible = false
+                screenPulseActive = false
+                inkEnabled = true
+                blinkEnabled = true
+                hasInkTriggered = false
                 inkPressStartedAt = nil
                 inkPressActive = false
                 completedInkBlots = []
@@ -10405,8 +10491,27 @@ UklGRv6IAABXRUJQVlA4WAoAAAAgAAAAJwUAAQIASUNDUMgBAAAAAAHIAAAAAAQwAABtbnRyUkdCIFhZ
                 showModePicker = true
             }
             .onChange(of: detector.dropID) { _ in
-                guard selectedMode == 2 else { return }
+                guard selectedMode == 2, inkEnabled else { return }
+                hasInkTriggered = true
                 inkVisible = true
+            }
+            .onChange(of: inkVisible) { isVisible in
+                guard isVisible, blinkEnabled, !reduceMotion else {
+                    screenPulseActive = false
+                    return
+                }
+                withAnimation(.easeInOut(duration: 1.2).repeatForever(autoreverses: true)) {
+                    screenPulseActive = true
+                }
+            }
+            .onChange(of: blinkEnabled) { enabled in
+                guard enabled, inkVisible, !reduceMotion else {
+                    screenPulseActive = false
+                    return
+                }
+                withAnimation(.easeInOut(duration: 1.2).repeatForever(autoreverses: true)) {
+                    screenPulseActive = true
+                }
             }
             .onChange(of: selectedWallpaperItem) { newItem in
                 guard let newItem else { return }
