@@ -3,6 +3,7 @@ import UIKit
 import CoreMotion
 import PhotosUI
 import AVKit
+import AVFoundation
 import CoreTransferable
 import UniformTypeIdentifiers
 
@@ -58,10 +59,22 @@ private struct LoopingWallpaperVideo: UIViewRepresentable {
 
         func install(url: URL, on view: PlayerLayerView) {
             guard currentURL != url else { return }
+
+            // Keep the wallpaper video silent while allowing other apps' music to continue.
+            let audioSession = AVAudioSession.sharedInstance()
+            do {
+                try audioSession.setCategory(.ambient, mode: .default, options: [.mixWithOthers])
+                try audioSession.setActive(true)
+            } catch {
+                print("Wallpaper audio session setup failed: \\(error)")
+            }
+
             player?.pause()
             let item = AVPlayerItem(url: url)
             let queue = AVQueuePlayer()
             queue.isMuted = true
+            queue.volume = 0
+            queue.actionAtItemEnd = .advance
             looper = AVPlayerLooper(player: queue, templateItem: item)
             player = queue
             currentURL = url
