@@ -2,12 +2,78 @@ import SwiftUI
 import UIKit
 import CoreMotion
 import PhotosUI
+import AVKit
+import CoreTransferable
+import UniformTypeIdentifiers
 
 @main
 struct DropScreenSimApp: App {
     var body: some Scene {
         WindowGroup { ContentView() }
     }
+}
+
+
+private struct ImportedWallpaperVideo: Transferable {
+    let url: URL
+
+    static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(importedContentType: .video) { received in
+            let ext = received.file.pathExtension.isEmpty ? "mov" : received.file.pathExtension
+            let destination = FileManager.default.temporaryDirectory
+                .appendingPathComponent("wallpaper-\(UUID().uuidString).\(ext)")
+            try FileManager.default.copyItem(at: received.file, to: destination)
+            return ImportedWallpaperVideo(url: destination)
+        }
+    }
+}
+
+private struct LoopingWallpaperVideo: UIViewRepresentable {
+    let url: URL
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIView(context: Context) -> PlayerLayerView {
+        let view = PlayerLayerView()
+        view.playerLayer.videoGravity = .resizeAspectFill
+        context.coordinator.install(url: url, on: view)
+        return view
+    }
+
+    func updateUIView(_ view: PlayerLayerView, context: Context) {
+        if context.coordinator.currentURL != url {
+            context.coordinator.install(url: url, on: view)
+        }
+    }
+
+    static func dismantleUIView(_ view: PlayerLayerView, coordinator: Coordinator) {
+        coordinator.player?.pause()
+        view.playerLayer.player = nil
+    }
+
+    final class Coordinator {
+        var currentURL: URL?
+        var player: AVQueuePlayer?
+        var looper: AVPlayerLooper?
+
+        func install(url: URL, on view: PlayerLayerView) {
+            guard currentURL != url else { return }
+            player?.pause()
+            let item = AVPlayerItem(url: url)
+            let queue = AVQueuePlayer()
+            queue.isMuted = true
+            looper = AVPlayerLooper(player: queue, templateItem: item)
+            player = queue
+            currentURL = url
+            view.playerLayer.player = queue
+            queue.play()
+        }
+    }
+}
+
+private final class PlayerLayerView: UIView {
+    override class var layerClass: AnyClass { AVPlayerLayer.self }
+    var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
 }
 
 private struct InkBlot {
@@ -10052,6 +10118,7 @@ UklGRv6IAABXRUJQVlA4WAoAAAAgAAAAJwUAAQIASUNDUMgBAAAAAAHIAAAAAAQwAABtbnRyUkdCIFhZ
     @State private var selectedMode = 0 // 1 = double tap, 2 = drop detection
     @State private var isVietnamese = false
     @State private var customWallpaper: UIImage?
+    @State private var customVideoURL: URL?
     @State private var selectedWallpaperItem: PhotosPickerItem?
     @State private var showWallpaperWarning = false
     @State private var showPhotoPicker = false
@@ -10070,11 +10137,17 @@ UklGRv6IAABXRUJQVlA4WAoAAAAgAAAAJwUAAQIASUNDUMgBAAAAAAHIAAAAAAQwAABtbnRyUkdCIFhZ
     var body: some View {
         GeometryReader { geo in
             ZStack {
-                Image(uiImage: customWallpaper ?? wallpaper)
-                    .resizable()
-                    .scaledToFill()
-                    .frame(width: geo.size.width, height: geo.size.height)
-                    .clipped()
+                Group {
+                    if let customVideoURL {
+                        LoopingWallpaperVideo(url: customVideoURL)
+                    } else {
+                        Image(uiImage: customWallpaper ?? wallpaper)
+                            .resizable()
+                            .scaledToFill()
+                    }
+                }
+                .frame(width: geo.size.width, height: geo.size.height)
+                .clipped()
 
                 // Only show the lower-half green effect after a real trigger:
                 // a double tap in mode 1 or a detected drop in mode 2.
@@ -10085,7 +10158,13 @@ UklGRv6IAABXRUJQVlA4WAoAAAAgAAAAJwUAAQIASUNDUMgBAAAAAAHIAAAAAAQwAABtbnRyUkdCIFhZ
                             Rectangle()
                                 .fill(Color.green)
                                 .frame(height: pulseGeometry.size.height * 0.5)
-                                .opacity(1.0) // 100% opacity for a fully saturated green overlay
+                                // Smooth brightness pulse; avoids harsh rapid strobing.
+                                .opacity(screenPulseActive ? 0.9 : 0.55)
+                                .animation(
+                                    .easeInOut(duration: blinkAnimationDuration)
+                                        .repeatForever(autoreverses: true),
+                                    value: screenPulseActive
+                                )
                         }
                         .frame(width: pulseGeometry.size.width, height: pulseGeometry.size.height)
                         .allowsHitTesting(false)
@@ -10191,6 +10270,7 @@ UklGRv6IAABXRUJQVlA4WAoAAAAgAAAAJwUAAQIASUNDUMgBAAAAAAHIAAAAAAQwAABtbnRyUkdCIFhZ
                             guard inkEnabled, !inkVisible else { return }
                             hasInkTriggered = true
                             inkVisible = true
+                            // Do not animate until an actual ink/drop trigger occurs.
                         }
                 }
 
@@ -10248,7 +10328,7 @@ UklGRv6IAABXRUJQVlA4WAoAAAAgAAAAJwUAAQIASUNDUMgBAAAAAAHIAAAAAAQwAABtbnRyUkdCIFhZ
                         .photosPicker(
                             isPresented: $showPhotoPicker,
                             selection: $selectedWallpaperItem,
-                            matching: .images,
+                            matching: .any(of: [.images, .videos]),
                             photoLibrary: .shared()
                         )
 
@@ -10315,50 +10395,48 @@ UklGRv6IAABXRUJQVlA4WAoAAAAgAAAAJwUAAQIASUNDUMgBAAAAAAHIAAAAAAQwAABtbnRyUkdCIFhZ
                         }
                         .foregroundColor(.white)
 
-                        VStack(alignment: .leading, spacing: 9) {
-                            Text(isVietnamese ? "Tốc độ chuyển màu" : "Effect speed")
-                                .font(.caption.weight(.semibold))
-                                .foregroundColor(.white)
-                            HStack(spacing: 8) {
-                                speedChoice(0, vi: "Nhẹ", en: "Gentle")
-                                speedChoice(1, vi: "Bình thường", en: "Normal")
-                                speedChoice(2, vi: "Mạnh", en: "Strong")
+                        Menu {
+                            Button {
+                                blinkSpeed = 0
+                            } label: {
+                                Label(isVietnamese ? "Nhẹ" : "Gentle", systemImage: blinkSpeed == 0 ? "checkmark.circle.fill" : "circle")
                             }
-                            if blinkSpeed == 2 {
-                                Text(isVietnamese
-                                     ? "Mức mạnh dùng chuyển màu mượt, không nhấp nháy nhanh."
-                                     : "Strong uses a smooth fade, not rapid flashing.")
-                                    .font(.caption2)
-                                    .foregroundColor(.white.opacity(0.78))
+                            Button {
+                                blinkSpeed = 1
+                            } label: {
+                                Label(isVietnamese ? "Bình thường" : "Normal", systemImage: blinkSpeed == 1 ? "checkmark.circle.fill" : "circle")
                             }
-                        }
-                        .padding(12)
-                        .screenCrackGlass(cornerRadius: 13, outlined: false)
-
-                        Button {
-                            detector.stop()
-                            selectedMode = 0
-                            hasInkTriggered = false
-                            inkVisible = false
-                            inkPressStartedAt = nil
-                            inkPressActive = false
-                            completedInkBlots.removeAll()
-                            screenPulseActive = false
-                            withAnimation(.spring(response: 0.48, dampingFraction: 0.84)) {
-                                showModePicker = true
+                            Button {
+                                blinkSpeed = 2
+                            } label: {
+                                Label(isVietnamese ? "Mạnh" : "Strong", systemImage: blinkSpeed == 2 ? "checkmark.circle.fill" : "circle")
                             }
                         } label: {
-                            Label(isVietnamese ? "Đặt lại màn hình chính" : "Reset home screen",
-                                  systemImage: "arrow.counterclockwise")
-                                .font(.subheadline.weight(.semibold))
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 12)
-                                .screenCrackGlass(cornerRadius: 13)
+                            HStack(spacing: 9) {
+                                Image(systemName: "speedometer")
+                                Text(isVietnamese ? "Tốc độ chuyển màu: " + (blinkSpeed == 0 ? "Nhẹ" : blinkSpeed == 1 ? "Bình thường" : "Mạnh") : "Effect speed: " + (blinkSpeed == 0 ? "Gentle" : blinkSpeed == 1 ? "Normal" : "Strong"))
+                                Spacer()
+                                Image(systemName: "chevron.down")
+                                    .font(.caption.weight(.semibold))
+                            }
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundColor(.white)
+                            .frame(maxWidth: .infinity)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 12)
+                            .background(Color.white.opacity(0.12))
+                            .screenCrackGlass(cornerRadius: 14, outlined: false)
                         }
                         .buttonStyle(.plain)
-                        .foregroundColor(.white)
-                        .disabled(!canResetHome)
-                        .opacity(canResetHome ? 1 : 0.32)
+                        if blinkSpeed == 2 {
+                            Text(isVietnamese
+                                 ? "Mức mạnh dùng chuyển màu mượt, không nhấp nháy nhanh."
+                                 : "Strong uses a smooth fade, not rapid flashing.")
+                                .font(.caption2)
+                                .foregroundColor(.white.opacity(0.78))
+                        }
+
+
 
                         Button {
                             detector.stop()
@@ -10405,6 +10483,31 @@ UklGRv6IAABXRUJQVlA4WAoAAAAgAAAAJwUAAQIASUNDUMgBAAAAAAHIAAAAAAQwAABtbnRyUkdCIFhZ
                         }
                         .buttonStyle(.plain)
                         .foregroundColor(.white)
+
+                        Button {
+                            detector.stop()
+                            selectedMode = 0
+                            hasInkTriggered = false
+                            inkVisible = false
+                            inkPressStartedAt = nil
+                            inkPressActive = false
+                            completedInkBlots.removeAll()
+                            screenPulseActive = false
+                            withAnimation(.spring(response: 0.48, dampingFraction: 0.84)) {
+                                showModePicker = true
+                            }
+                        } label: {
+                            Label(isVietnamese ? "Đặt lại màn hình chính" : "Reset home screen",
+                                  systemImage: "arrow.counterclockwise")
+                                .font(.subheadline.weight(.semibold))
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 12)
+                                .screenCrackGlass(cornerRadius: 13)
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundColor(.white)
+                        .disabled(!canResetHome)
+                        .opacity(canResetHome ? 1 : 0.32)
 
                         HStack {
                             Spacer()
@@ -10544,16 +10647,17 @@ UklGRv6IAABXRUJQVlA4WAoAAAAgAAAAJwUAAQIASUNDUMgBAAAAAAHIAAAAAAQwAABtbnRyUkdCIFhZ
                 guard selectedMode == 2, inkEnabled else { return }
                 hasInkTriggered = true
                 inkVisible = true
+                if blinkEnabled { startBlinkAnimation() }
             }
             .onChange(of: blinkEnabled) { enabled in
-                if enabled {
+                if enabled && hasInkTriggered {
                     startBlinkAnimation()
-                } else {
+                } else if !enabled {
                     screenPulseActive = false
                 }
             }
             .onChange(of: blinkSpeed) { _ in
-                if blinkEnabled {
+                if blinkEnabled && hasInkTriggered {
                     screenPulseActive = false
                     startBlinkAnimation()
                 }
@@ -10561,9 +10665,23 @@ UklGRv6IAABXRUJQVlA4WAoAAAAgAAAAJwUAAQIASUNDUMgBAAAAAAHIAAAAAAQwAABtbnRyUkdCIFhZ
             .onChange(of: selectedWallpaperItem) { newItem in
                 guard let newItem else { return }
                 Task {
-                    if let data = try? await newItem.loadTransferable(type: Data.self),
-                       let image = UIImage(data: data) {
-                        await MainActor.run { customWallpaper = image }
+                    let isVideo = newItem.supportedContentTypes.contains {
+                        $0.conforms(to: .movie) || $0.conforms(to: .video)
+                    }
+
+                    if isVideo {
+                        if let movie = try? await newItem.loadTransferable(type: ImportedWallpaperVideo.self) {
+                            await MainActor.run {
+                                customVideoURL = movie.url
+                                customWallpaper = nil
+                            }
+                        }
+                    } else if let data = try? await newItem.loadTransferable(type: Data.self),
+                              let image = UIImage(data: data) {
+                        await MainActor.run {
+                            customWallpaper = image
+                            customVideoURL = nil
+                        }
                     }
                 }
             }
@@ -10582,7 +10700,7 @@ UklGRv6IAABXRUJQVlA4WAoAAAAgAAAAJwUAAQIASUNDUMgBAAAAAAHIAAAAAAQwAABtbnRyUkdCIFhZ
     }
 
     private func startBlinkAnimation() {
-        guard blinkEnabled, !reduceMotion else {
+        guard blinkEnabled, hasInkTriggered, !reduceMotion else {
             screenPulseActive = false
             return
         }
