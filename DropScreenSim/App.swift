@@ -10081,7 +10081,7 @@ UklGRv6IAABXRUJQVlA4WAoAAAAgAAAAJwUAAQIASUNDUMgBAAAAAAHIAAAAAAQwAABtbnRyUkdCIFhZ
                         Rectangle()
                             .fill(Color.black)
                             .frame(height: pulseGeometry.size.height * 0.5)
-                            .opacity(screenPulseActive && !reduceMotion ? 0.22 : 0)
+                            .opacity(screenPulseActive && blinkEnabled && !reduceMotion ? 0.22 : 0)
                     }
                     .frame(width: pulseGeometry.size.width, height: pulseGeometry.size.height)
                     .allowsHitTesting(false)
@@ -10098,7 +10098,6 @@ UklGRv6IAABXRUJQVlA4WAoAAAAgAAAAJwUAAQIASUNDUMgBAAAAAAHIAAAAAAQwAABtbnRyUkdCIFhZ
                                     inkVisible = true
                                 } else if !inkEnabled {
                                     inkVisible = false
-                                    screenPulseActive = false
                                 }
                             } label: {
                                 Label(
@@ -10118,13 +10117,8 @@ UklGRv6IAABXRUJQVlA4WAoAAAAgAAAAJwUAAQIASUNDUMgBAAAAAAHIAAAAAAQwAABtbnRyUkdCIFhZ
 
                             Button {
                                 blinkEnabled.toggle()
-                                if !blinkEnabled {
-                                    screenPulseActive = false
-                                } else if inkVisible && !reduceMotion {
-                                    withAnimation(.easeInOut(duration: 1.2).repeatForever(autoreverses: true)) {
-                                        screenPulseActive = true
-                                    }
-                                }
+                                // Toggle the lower-screen effect immediately, independently of ink.
+                                screenPulseActive = blinkEnabled
                             } label: {
                                 Label(
                                     isVietnamese
@@ -10495,23 +10489,9 @@ UklGRv6IAABXRUJQVlA4WAoAAAAgAAAAJwUAAQIASUNDUMgBAAAAAAHIAAAAAAQwAABtbnRyUkdCIFhZ
                 hasInkTriggered = true
                 inkVisible = true
             }
-            .onChange(of: inkVisible) { isVisible in
-                guard isVisible, blinkEnabled, !reduceMotion else {
-                    screenPulseActive = false
-                    return
-                }
-                withAnimation(.easeInOut(duration: 1.2).repeatForever(autoreverses: true)) {
-                    screenPulseActive = true
-                }
-            }
             .onChange(of: blinkEnabled) { enabled in
-                guard enabled, inkVisible, !reduceMotion else {
-                    screenPulseActive = false
-                    return
-                }
-                withAnimation(.easeInOut(duration: 1.2).repeatForever(autoreverses: true)) {
-                    screenPulseActive = true
-                }
+                // No fade-in or fade-out; the effect switches on/off instantly.
+                screenPulseActive = enabled
             }
             .onChange(of: selectedWallpaperItem) { newItem in
                 guard let newItem else { return }
@@ -10525,6 +10505,14 @@ UklGRv6IAABXRUJQVlA4WAoAAAAgAAAAJwUAAQIASUNDUMgBAAAAAAHIAAAAAAQwAABtbnRyUkdCIFhZ
         }
         .ignoresSafeArea()
         .statusBarHidden(false)
+        .overlay {
+            ThreeFingerHoldGesture {
+                detector.stop()
+                withAnimation(.easeOut(duration: 0.2)) {
+                    showModePicker = true
+                }
+            }
+        }
         .onDisappear { detector.stop() }
     }
 
@@ -10584,6 +10572,87 @@ private extension View {
     }
 }
 
+
+
+
+// Observes a three-finger, five-second hold without intercepting normal app touches.
+private struct ThreeFingerHoldGesture: UIViewRepresentable {
+    let onRecognized: () -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(onRecognized: onRecognized)
+    }
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView(frame: .zero)
+        view.backgroundColor = .clear
+        view.isUserInteractionEnabled = false
+
+        DispatchQueue.main.async {
+            context.coordinator.attach(to: view)
+        }
+        return view
+    }
+
+    func updateUIView(_ uiView: UIView, context: Context) {
+        context.coordinator.onRecognized = onRecognized
+        context.coordinator.attach(to: uiView)
+    }
+
+    static func dismantleUIView(_ uiView: UIView, coordinator: Coordinator) {
+        coordinator.detach()
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var onRecognized: () -> Void
+        private weak var attachedView: UIView?
+        private var recognizer: UILongPressGestureRecognizer?
+
+        init(onRecognized: @escaping () -> Void) {
+            self.onRecognized = onRecognized
+        }
+
+        func attach(to sourceView: UIView) {
+            guard let window = sourceView.window else { return }
+            guard attachedView !== window else { return }
+
+            detach()
+            let longPress = UILongPressGestureRecognizer(
+                target: self,
+                action: #selector(handle(_:))
+            )
+            longPress.numberOfTouchesRequired = 3
+            longPress.minimumPressDuration = 3.0
+            longPress.cancelsTouchesInView = false
+            longPress.delaysTouchesBegan = false
+            longPress.delegate = self
+
+            window.addGestureRecognizer(longPress)
+            attachedView = window
+            recognizer = longPress
+        }
+
+        func detach() {
+            if let recognizer {
+                attachedView?.removeGestureRecognizer(recognizer)
+            }
+            recognizer = nil
+            attachedView = nil
+        }
+
+        @objc private func handle(_ recognizer: UILongPressGestureRecognizer) {
+            guard recognizer.state == .began else { return }
+            onRecognized()
+        }
+
+        func gestureRecognizer(
+            _ gestureRecognizer: UIGestureRecognizer,
+            shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+        ) -> Bool {
+            true
+        }
+    }
+}
 
 @MainActor
 final class DropDetector: ObservableObject {
