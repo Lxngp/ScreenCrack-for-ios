@@ -10065,6 +10065,7 @@ UklGRv6IAABXRUJQVlA4WAoAAAAgAAAAJwUAAQIASUNDUMgBAAAAAAHIAAAAAAQwAABtbnRyUkdCIFhZ
     @State private var blinkEnabled = true
     @State private var blinkSpeed = 1 // 0 = gentle, 1 = normal, 2 = strong (smooth fade presets)
     @State private var hasInkTriggered = false
+    @State private var canResetHome = false
 
     var body: some View {
         GeometryReader { geo in
@@ -10075,15 +10076,16 @@ UklGRv6IAABXRUJQVlA4WAoAAAAgAAAAJwUAAQIASUNDUMgBAAAAAAHIAAAAAAQwAABtbnRyUkdCIFhZ
                     .frame(width: geo.size.width, height: geo.size.height)
                     .clipped()
 
-                // Lower-half green effect. It uses a smooth, gradual pulse rather than rapid strobing.
-                if blinkEnabled {
+                // Only show the lower-half green effect after a real trigger:
+                // a double tap in mode 1 or a detected drop in mode 2.
+                if blinkEnabled && hasInkTriggered {
                     GeometryReader { pulseGeometry in
                         VStack(spacing: 0) {
                             Spacer(minLength: 0)
                             Rectangle()
                                 .fill(Color.green)
                                 .frame(height: pulseGeometry.size.height * 0.5)
-                                .opacity(screenPulseActive ? 0.55 : 0.18)
+                                .opacity(1.0) // 100% opacity for a fully saturated green overlay
                         }
                         .frame(width: pulseGeometry.size.width, height: pulseGeometry.size.height)
                         .allowsHitTesting(false)
@@ -10335,6 +10337,31 @@ UklGRv6IAABXRUJQVlA4WAoAAAAgAAAAJwUAAQIASUNDUMgBAAAAAAHIAAAAAAQwAABtbnRyUkdCIFhZ
 
                         Button {
                             detector.stop()
+                            selectedMode = 0
+                            hasInkTriggered = false
+                            inkVisible = false
+                            inkPressStartedAt = nil
+                            inkPressActive = false
+                            completedInkBlots.removeAll()
+                            screenPulseActive = false
+                            withAnimation(.spring(response: 0.48, dampingFraction: 0.84)) {
+                                showModePicker = true
+                            }
+                        } label: {
+                            Label(isVietnamese ? "Đặt lại màn hình chính" : "Reset home screen",
+                                  systemImage: "arrow.counterclockwise")
+                                .font(.subheadline.weight(.semibold))
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 12)
+                                .screenCrackGlass(cornerRadius: 13)
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundColor(.white)
+                        .disabled(!canResetHome)
+                        .opacity(canResetHome ? 1 : 0.32)
+
+                        Button {
+                            detector.stop()
                             selectedMode = 1
                             hasInkTriggered = false
                             inkVisible = false
@@ -10459,7 +10486,8 @@ UklGRv6IAABXRUJQVlA4WAoAAAAgAAAAJwUAAQIASUNDUMgBAAAAAAHIAAAAAAQwAABtbnRyUkdCIFhZ
                         }
                         .padding(.horizontal, 24)
                     }
-                    .transition(.opacity)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .animation(.spring(response: 0.52, dampingFraction: 0.86), value: showModePicker)
                     .zIndex(10)
                 }
             }
@@ -10467,7 +10495,10 @@ UklGRv6IAABXRUJQVlA4WAoAAAAgAAAAJwUAAQIASUNDUMgBAAAAAAHIAAAAAAQwAABtbnRyUkdCIFhZ
             .overlay {
                 ThreeFingerHoldGesture {
                     detector.stop()
-                    showModePicker = true
+                    canResetHome = true
+                    withAnimation(.spring(response: 0.52, dampingFraction: 0.86)) {
+                        showModePicker = true
+                    }
                 }
                 .allowsHitTesting(true)
             }
@@ -10670,7 +10701,7 @@ private struct ThreeFingerHoldGesture: UIViewRepresentable {
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         var onRecognized: () -> Void
         private weak var attachedWindow: UIWindow?
-        private var recognizer: UILongPressGestureRecognizer?
+        private var recognizer: ThreeTouchHoldRecognizer?
 
         init(onRecognized: @escaping () -> Void) {
             self.onRecognized = onRecognized
@@ -10681,22 +10712,20 @@ private struct ThreeFingerHoldGesture: UIViewRepresentable {
             if let recognizer, let oldWindow = attachedWindow {
                 oldWindow.removeGestureRecognizer(recognizer)
             }
-            let newRecognizer = UILongPressGestureRecognizer(
-                target: self,
-                action: #selector(handle(_:))
-            )
-            newRecognizer.numberOfTouchesRequired = 3
-            newRecognizer.minimumPressDuration = 3.0
+
+            let newRecognizer = ThreeTouchHoldRecognizer(target: self, action: #selector(handle(_:)))
+            newRecognizer.minimumHoldDuration = 3.0
             newRecognizer.cancelsTouchesInView = false
             newRecognizer.delaysTouchesBegan = false
+            newRecognizer.delaysTouchesEnded = false
             newRecognizer.delegate = self
             window.addGestureRecognizer(newRecognizer)
             attachedWindow = window
             recognizer = newRecognizer
         }
 
-        @objc func handle(_ recognizer: UILongPressGestureRecognizer) {
-            guard recognizer.state == .began else { return }
+        @objc private func handle(_ sender: ThreeTouchHoldRecognizer) {
+            guard sender.state == .began else { return }
             onRecognized()
         }
 
@@ -10704,6 +10733,87 @@ private struct ThreeFingerHoldGesture: UIViewRepresentable {
                                shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
             true
         }
+    }
+}
+
+/// Tracks three simultaneous touches at the window level, even when the touches
+/// land on different SwiftUI layers (for example, while pressing/holding the ink).
+private final class ThreeTouchHoldRecognizer: UIGestureRecognizer {
+    var minimumHoldDuration: TimeInterval = 3.0
+    private var activeTouches = Set<UITouch>()
+    private var holdWorkItem: DispatchWorkItem?
+    private var didRecognize = false
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        super.touchesBegan(touches, with: event)
+        guard state == .possible else { return }
+        activeTouches.formUnion(touches)
+        scheduleRecognitionIfReady()
+    }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+        super.touchesMoved(touches, with: event)
+        // Holding is allowed with small natural finger movement.
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+        activeTouches.subtract(touches)
+        if didRecognize {
+            state = .ended
+        } else if activeTouches.count < 3 {
+            // Do not fail while one or two fingers are still down. This is
+            // important when the user is already holding the ink with one
+            // finger and then places the other fingers to reopen the menu.
+            holdWorkItem?.cancel()
+            holdWorkItem = nil
+            if activeTouches.isEmpty {
+                state = .failed
+            }
+        }
+        super.touchesEnded(touches, with: event)
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
+        activeTouches.subtract(touches)
+        if didRecognize {
+            state = .ended
+        } else {
+            holdWorkItem?.cancel()
+            holdWorkItem = nil
+            // Keep tracking any remaining fingers instead of cancelling the
+            // whole recognizer when SwiftUI cancels just one touch sequence.
+            if activeTouches.isEmpty {
+                state = .failed
+            }
+        }
+        super.touchesCancelled(touches, with: event)
+    }
+
+    override func canPrevent(_ preventedGestureRecognizer: UIGestureRecognizer) -> Bool {
+        false
+    }
+
+    override func canBePrevented(by preventingGestureRecognizer: UIGestureRecognizer) -> Bool {
+        false
+    }
+
+    override func reset() {
+        holdWorkItem?.cancel()
+        holdWorkItem = nil
+        activeTouches.removeAll()
+        didRecognize = false
+        super.reset()
+    }
+
+    private func scheduleRecognitionIfReady() {
+        guard activeTouches.count >= 3, holdWorkItem == nil else { return }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.state == .possible, self.activeTouches.count >= 3 else { return }
+            self.didRecognize = true
+            self.state = .began
+        }
+        holdWorkItem = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + minimumHoldDuration, execute: work)
     }
 }
 
