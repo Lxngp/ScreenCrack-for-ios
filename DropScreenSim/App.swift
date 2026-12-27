@@ -10063,6 +10063,7 @@ UklGRv6IAABXRUJQVlA4WAoAAAAgAAAAJwUAAQIASUNDUMgBAAAAAAHIAAAAAAQwAABtbnRyUkdCIFhZ
     @State private var screenPulseActive = false
     @State private var inkEnabled = true
     @State private var blinkEnabled = true
+    @State private var blinkSpeed = 1 // 0 = gentle, 1 = normal, 2 = strong (smooth fade presets)
     @State private var hasInkTriggered = false
 
     var body: some View {
@@ -10074,72 +10075,21 @@ UklGRv6IAABXRUJQVlA4WAoAAAAgAAAAJwUAAQIASUNDUMgBAAAAAAHIAAAAAAQwAABtbnRyUkdCIFhZ
                     .frame(width: geo.size.width, height: geo.size.height)
                     .clipped()
 
-                // Gentle, slow dimming pulse limited to the lower half of the screen.
-                GeometryReader { pulseGeometry in
-                    VStack(spacing: 0) {
-                        Spacer(minLength: 0)
-                        Rectangle()
-                            .fill(Color.black)
-                            .frame(height: pulseGeometry.size.height * 0.5)
-                            .opacity(screenPulseActive && blinkEnabled && !reduceMotion ? 0.22 : 0)
-                    }
-                    .frame(width: pulseGeometry.size.width, height: pulseGeometry.size.height)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-                }
-
-                if !showModePicker && selectedMode != 0 {
-                    VStack {
-                        Spacer()
-                        HStack(spacing: 10) {
-                            Button {
-                                inkEnabled.toggle()
-                                if inkEnabled && hasInkTriggered {
-                                    inkVisible = true
-                                } else if !inkEnabled {
-                                    inkVisible = false
-                                }
-                            } label: {
-                                Label(
-                                    isVietnamese
-                                        ? (inkEnabled ? "Mực: Bật" : "Mực: Tắt")
-                                        : (inkEnabled ? "Ink: On" : "Ink: Off"),
-                                    systemImage: inkEnabled ? "drop.fill" : "drop"
-                                )
-                                .font(.caption.weight(.semibold))
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.8)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 12)
-                                .screenCrackGlass(cornerRadius: 13)
-                            }
-                            .buttonStyle(.plain)
-
-                            Button {
-                                blinkEnabled.toggle()
-                                // Toggle the lower-screen effect immediately, independently of ink.
-                                screenPulseActive = blinkEnabled
-                            } label: {
-                                Label(
-                                    isVietnamese
-                                        ? (blinkEnabled ? "Nháy: Bật" : "Nháy: Tắt")
-                                        : (blinkEnabled ? "Flash: On" : "Flash: Off"),
-                                    systemImage: blinkEnabled ? "sun.max.fill" : "sun.max"
-                                )
-                                .font(.caption.weight(.semibold))
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.8)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 12)
-                                .screenCrackGlass(cornerRadius: 13)
-                            }
-                            .buttonStyle(.plain)
+                // Lower-half green effect. It uses a smooth, gradual pulse rather than rapid strobing.
+                if blinkEnabled {
+                    GeometryReader { pulseGeometry in
+                        VStack(spacing: 0) {
+                            Spacer(minLength: 0)
+                            Rectangle()
+                                .fill(Color.green)
+                                .frame(height: pulseGeometry.size.height * 0.5)
+                                .opacity(screenPulseActive ? 0.55 : 0.18)
                         }
-                        .foregroundColor(.white)
-                        .padding(.horizontal, 18)
-                        .padding(.bottom, 34)
+                        .frame(width: pulseGeometry.size.width, height: pulseGeometry.size.height)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                        .transition(.identity)
                     }
-                    .transition(.opacity)
                 }
 
                 // The ink is static after appearing. No press/hold spreading or
@@ -10316,6 +10266,73 @@ UklGRv6IAABXRUJQVlA4WAoAAAAgAAAAJwUAAQIASUNDUMgBAAAAAAHIAAAAAAQwAABtbnRyUkdCIFhZ
                         }
                         .padding(.top, 2)
 
+                        // These two independent switches and the speed selector exist only inside the mode menu.
+                        HStack(spacing: 10) {
+                            Button {
+                                inkEnabled.toggle()
+                                if !inkEnabled {
+                                    inkVisible = false
+                                    hasInkTriggered = false
+                                } else if hasInkTriggered {
+                                    inkVisible = true
+                                }
+                            } label: {
+                                Label(
+                                    isVietnamese
+                                        ? (inkEnabled ? "Mực: Bật" : "Mực: Tắt")
+                                        : (inkEnabled ? "Ink: On" : "Ink: Off"),
+                                    systemImage: inkEnabled ? "drop.fill" : "drop"
+                                )
+                                .font(.caption.weight(.semibold))
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 12)
+                                .screenCrackGlass(cornerRadius: 13)
+                            }
+                            .buttonStyle(.plain)
+
+                            Button {
+                                blinkEnabled.toggle()
+                                if blinkEnabled {
+                                    startBlinkAnimation()
+                                } else {
+                                    screenPulseActive = false
+                                }
+                            } label: {
+                                Label(
+                                    isVietnamese
+                                        ? (blinkEnabled ? "Nháy: Bật" : "Nháy: Tắt")
+                                        : (blinkEnabled ? "Flash: On" : "Flash: Off"),
+                                    systemImage: blinkEnabled ? "sun.max.fill" : "sun.max"
+                                )
+                                .font(.caption.weight(.semibold))
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 12)
+                                .screenCrackGlass(cornerRadius: 13)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        .foregroundColor(.white)
+
+                        VStack(alignment: .leading, spacing: 9) {
+                            Text(isVietnamese ? "Tốc độ chuyển màu" : "Effect speed")
+                                .font(.caption.weight(.semibold))
+                                .foregroundColor(.white)
+                            HStack(spacing: 8) {
+                                speedChoice(0, vi: "Nhẹ", en: "Gentle")
+                                speedChoice(1, vi: "Bình thường", en: "Normal")
+                                speedChoice(2, vi: "Mạnh", en: "Strong")
+                            }
+                            if blinkSpeed == 2 {
+                                Text(isVietnamese
+                                     ? "Mức mạnh dùng chuyển màu mượt, không nhấp nháy nhanh."
+                                     : "Strong uses a smooth fade, not rapid flashing.")
+                                    .font(.caption2)
+                                    .foregroundColor(.white.opacity(0.78))
+                            }
+                        }
+                        .padding(12)
+                        .screenCrackGlass(cornerRadius: 13, outlined: false)
+
                         Button {
                             detector.stop()
                             selectedMode = 1
@@ -10447,6 +10464,13 @@ UklGRv6IAABXRUJQVlA4WAoAAAAgAAAAJwUAAQIASUNDUMgBAAAAAAHIAAAAAAQwAABtbnRyUkdCIFhZ
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .overlay {
+                ThreeFingerHoldGesture {
+                    detector.stop()
+                    showModePicker = true
+                }
+                .allowsHitTesting(true)
+            }
             .simultaneousGesture(
                 DragGesture(minimumDistance: 0, coordinateSpace: .local)
                     .onChanged { value in
@@ -10483,6 +10507,7 @@ UklGRv6IAABXRUJQVlA4WAoAAAAgAAAAJwUAAQIASUNDUMgBAAAAAAHIAAAAAAQwAABtbnRyUkdCIFhZ
                 completedInkBlots = []
                 selectedMode = 0
                 showModePicker = true
+                if blinkEnabled { startBlinkAnimation() }
             }
             .onChange(of: detector.dropID) { _ in
                 guard selectedMode == 2, inkEnabled else { return }
@@ -10490,8 +10515,17 @@ UklGRv6IAABXRUJQVlA4WAoAAAAgAAAAJwUAAQIASUNDUMgBAAAAAAHIAAAAAAQwAABtbnRyUkdCIFhZ
                 inkVisible = true
             }
             .onChange(of: blinkEnabled) { enabled in
-                // No fade-in or fade-out; the effect switches on/off instantly.
-                screenPulseActive = enabled
+                if enabled {
+                    startBlinkAnimation()
+                } else {
+                    screenPulseActive = false
+                }
+            }
+            .onChange(of: blinkSpeed) { _ in
+                if blinkEnabled {
+                    screenPulseActive = false
+                    startBlinkAnimation()
+                }
             }
             .onChange(of: selectedWallpaperItem) { newItem in
                 guard let newItem else { return }
@@ -10505,15 +10539,47 @@ UklGRv6IAABXRUJQVlA4WAoAAAAgAAAAJwUAAQIASUNDUMgBAAAAAAHIAAAAAAQwAABtbnRyUkdCIFhZ
         }
         .ignoresSafeArea()
         .statusBarHidden(false)
-        .overlay {
-            ThreeFingerHoldGesture {
-                detector.stop()
-                withAnimation(.easeOut(duration: 0.2)) {
-                    showModePicker = true
-                }
-            }
-        }
         .onDisappear { detector.stop() }
+    }
+
+    private var blinkAnimationDuration: Double {
+        switch blinkSpeed {
+        case 0: return 3.0
+        case 2: return 1.6
+        default: return 2.3
+        }
+    }
+
+    private func startBlinkAnimation() {
+        guard blinkEnabled, !reduceMotion else {
+            screenPulseActive = false
+            return
+        }
+        withAnimation(.easeInOut(duration: blinkAnimationDuration).repeatForever(autoreverses: true)) {
+            screenPulseActive = true
+        }
+    }
+
+    @ViewBuilder
+    private func speedChoice(_ speed: Int, vi: String, en: String) -> some View {
+        Button {
+            blinkSpeed = speed
+        } label: {
+            Text(isVietnamese ? vi : en)
+                .font(.caption2.weight(.semibold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 10)
+                .background(blinkSpeed == speed ? Color.white.opacity(0.24) : Color.white.opacity(0.08))
+                .clipShape(RoundedRectangle(cornerRadius: 10))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 10)
+                        .stroke(Color.white.opacity(blinkSpeed == speed ? 0.5 : 0.16), lineWidth: 1)
+                }
+        }
+        .buttonStyle(.plain)
+        .foregroundColor(.white)
     }
 
     private func isOnExistingInk(_ point: CGPoint, size: CGSize) -> Bool {
@@ -10573,9 +10639,6 @@ private extension View {
 }
 
 
-
-
-// Observes a three-finger, five-second hold without intercepting normal app touches.
 private struct ThreeFingerHoldGesture: UIViewRepresentable {
     let onRecognized: () -> Void
 
@@ -10587,68 +10650,58 @@ private struct ThreeFingerHoldGesture: UIViewRepresentable {
         let view = UIView(frame: .zero)
         view.backgroundColor = .clear
         view.isUserInteractionEnabled = false
-
         DispatchQueue.main.async {
-            context.coordinator.attach(to: view)
+            if let window = view.window {
+                context.coordinator.attach(to: window)
+            }
         }
         return view
     }
 
     func updateUIView(_ uiView: UIView, context: Context) {
         context.coordinator.onRecognized = onRecognized
-        context.coordinator.attach(to: uiView)
-    }
-
-    static func dismantleUIView(_ uiView: UIView, coordinator: Coordinator) {
-        coordinator.detach()
+        DispatchQueue.main.async {
+            if let window = uiView.window {
+                context.coordinator.attach(to: window)
+            }
+        }
     }
 
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         var onRecognized: () -> Void
-        private weak var attachedView: UIView?
+        private weak var attachedWindow: UIWindow?
         private var recognizer: UILongPressGestureRecognizer?
 
         init(onRecognized: @escaping () -> Void) {
             self.onRecognized = onRecognized
         }
 
-        func attach(to sourceView: UIView) {
-            guard let window = sourceView.window else { return }
-            guard attachedView !== window else { return }
-
-            detach()
-            let longPress = UILongPressGestureRecognizer(
+        func attach(to window: UIWindow) {
+            guard attachedWindow !== window else { return }
+            if let recognizer, let oldWindow = attachedWindow {
+                oldWindow.removeGestureRecognizer(recognizer)
+            }
+            let newRecognizer = UILongPressGestureRecognizer(
                 target: self,
                 action: #selector(handle(_:))
             )
-            longPress.numberOfTouchesRequired = 3
-            longPress.minimumPressDuration = 3.0
-            longPress.cancelsTouchesInView = false
-            longPress.delaysTouchesBegan = false
-            longPress.delegate = self
-
-            window.addGestureRecognizer(longPress)
-            attachedView = window
-            recognizer = longPress
+            newRecognizer.numberOfTouchesRequired = 3
+            newRecognizer.minimumPressDuration = 3.0
+            newRecognizer.cancelsTouchesInView = false
+            newRecognizer.delaysTouchesBegan = false
+            newRecognizer.delegate = self
+            window.addGestureRecognizer(newRecognizer)
+            attachedWindow = window
+            recognizer = newRecognizer
         }
 
-        func detach() {
-            if let recognizer {
-                attachedView?.removeGestureRecognizer(recognizer)
-            }
-            recognizer = nil
-            attachedView = nil
-        }
-
-        @objc private func handle(_ recognizer: UILongPressGestureRecognizer) {
+        @objc func handle(_ recognizer: UILongPressGestureRecognizer) {
             guard recognizer.state == .began else { return }
             onRecognized()
         }
 
-        func gestureRecognizer(
-            _ gestureRecognizer: UIGestureRecognizer,
-            shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
-        ) -> Bool {
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                               shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
             true
         }
     }
