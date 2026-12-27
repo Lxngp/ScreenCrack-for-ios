@@ -18,7 +18,7 @@ private struct ImportedWallpaperVideo: Transferable {
     let url: URL
 
     static var transferRepresentation: some TransferRepresentation {
-        FileRepresentation(importedContentType: .video) { received in
+        FileRepresentation(importedContentType: .movie) { received in
             let ext = received.file.pathExtension.isEmpty ? "mov" : received.file.pathExtension
             let destination = FileManager.default.temporaryDirectory
                 .appendingPathComponent("wallpaper-\(UUID().uuidString).\(ext)")
@@ -10270,7 +10270,7 @@ UklGRv6IAABXRUJQVlA4WAoAAAAgAAAAJwUAAQIASUNDUMgBAAAAAAHIAAAAAAQwAABtbnRyUkdCIFhZ
                             guard inkEnabled, !inkVisible else { return }
                             hasInkTriggered = true
                             inkVisible = true
-                            // Do not animate until an actual ink/drop trigger occurs.
+                            if blinkEnabled { startBlinkAnimation() }
                         }
                 }
 
@@ -10328,7 +10328,7 @@ UklGRv6IAABXRUJQVlA4WAoAAAAgAAAAJwUAAQIASUNDUMgBAAAAAAHIAAAAAAQwAABtbnRyUkdCIFhZ
                         .photosPicker(
                             isPresented: $showPhotoPicker,
                             selection: $selectedWallpaperItem,
-                            matching: .any(of: [.images, .videos]),
+                            matching: .any(of: [.images, .videos, .livePhotos]),
                             photoLibrary: .shared()
                         )
 
@@ -10676,22 +10676,46 @@ UklGRv6IAABXRUJQVlA4WAoAAAAgAAAAJwUAAQIASUNDUMgBAAAAAAHIAAAAAAQwAABtbnRyUkdCIFhZ
             .onChange(of: selectedWallpaperItem) { newItem in
                 guard let newItem else { return }
                 Task {
-                    let isVideo = newItem.supportedContentTypes.contains {
-                        $0.conforms(to: .movie) || $0.conforms(to: .video)
+                    let contentTypes = newItem.supportedContentTypes
+                    let isVideo = contentTypes.contains {
+                        $0.conforms(to: .movie) ||
+                        $0.conforms(to: .video) ||
+                        $0.conforms(to: .mpeg4Movie) ||
+                        $0.conforms(to: .quickTimeMovie)
                     }
 
                     if isVideo {
-                        if let movie = try? await newItem.loadTransferable(type: ImportedWallpaperVideo.self) {
+                        do {
+                            guard let movie = try await newItem.loadTransferable(type: ImportedWallpaperVideo.self) else {
+                                throw NSError(domain: "WallpaperImport", code: 1)
+                            }
                             await MainActor.run {
                                 customVideoURL = movie.url
                                 customWallpaper = nil
+                                selectedWallpaperItem = nil
+                            }
+                        } catch {
+                            print("Video wallpaper import failed: \(error)")
+                            await MainActor.run {
+                                selectedWallpaperItem = nil
                             }
                         }
-                    } else if let data = try? await newItem.loadTransferable(type: Data.self),
-                              let image = UIImage(data: data) {
-                        await MainActor.run {
-                            customWallpaper = image
-                            customVideoURL = nil
+                    } else {
+                        do {
+                            guard let data = try await newItem.loadTransferable(type: Data.self),
+                                  let image = UIImage(data: data) else {
+                                throw NSError(domain: "WallpaperImport", code: 2)
+                            }
+                            await MainActor.run {
+                                customWallpaper = image
+                                customVideoURL = nil
+                                selectedWallpaperItem = nil
+                            }
+                        } catch {
+                            print("Image wallpaper import failed: \(error)")
+                            await MainActor.run {
+                                selectedWallpaperItem = nil
+                            }
                         }
                     }
                 }
